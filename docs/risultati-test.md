@@ -1,4 +1,4 @@
-# Risultati dei test · Stealth Link 0.3.0-alpha
+# Risultati dei test · Stealth Link 0.4.0-alpha
 
 Verifica locale con JDK 17, Gradle Wrapper 8.11.1, AGP 8.10.1, Kotlin 2.1.21, Android SDK API 36 e Build Tools 35.0.0.
 
@@ -9,7 +9,7 @@ Verifica locale con JDK 17, Gradle Wrapper 8.11.1, AGP 8.10.1, Kotlin 2.1.21, An
 
 ## Test automatici
 
-Sono passati 77 test di `core` e 49 test dell’app. I 49 test dell’app sono stati eseguiti anche sulla variante release. Build debug e release riuscite. Android Lint ha registrato zero errori, con un avviso sulla versione del plugin Android Gradle nella variante debug.
+Sono passati 85 test di `core` e 64 test dell’app. I 64 test dell’app sono stati eseguiti anche sulla variante release. Build debug e release riuscite. Android Lint ha registrato zero errori, con un avviso sulla versione del plugin Android Gradle nella variante debug.
 
 | Area | Verifiche |
 |---|---|
@@ -18,14 +18,16 @@ Sono passati 77 test di `core` e 49 test dell’app. I 49 test dell’app sono s
 | Formato Social | Limite iniziale di 110 byte, confini di parola, grafemi, titoli numerati con mittente, righe compatte e rappresentazione del troncamento. La policy è verificata anche su 200 casi Unicode generati. La prova integrata verifica ordine delle pagine e soppressione dei duplicati per un aggiornamento di gruppo. |
 | Consegna a pagine | UID distinti e ordine con un ricevitore simulato che mostra per prima la voce più recente. Alla prima consegna incerta si ferma la sequenza e non si ripete una parte già inviata. |
 | Trasporto BLE | MTU indipendenti, ritardo per risposta normale e sintetica, reset delle risposte parziali, timer invalidati senza effetti tardivi, attese progressive separate e conteggi mantenuti tra le riconnessioni. |
-| Impostazioni e profili | Richieste di lettura ammesse, controllo di prefisso, lunghezza e intervalli delle letture facoltative. Decoder standard per batteria e revisioni. Migrazione dei profili sul telefono, rinomina, selezione persistente e importazione atomica. |
+| Configurazione | Vettori esatti e checksum di selezione slot, rinomina e LED di carica. Limiti numerici e UTF‑8, corrispondenza del bersaglio per la rilettura e anteprima legata al controller e alla conferma singola. |
+| Transazioni GATT | Letture iniziali confrontate, attesa del callback e rilettura corrispondente. Copertura per notifiche arrivate prima del callback, conflitto dello slot attivo, rilettura discordante, disconnessione parziale e timeout. |
+| Impostazioni e profili | Decoder proprietari di sola lettura e decoder standard per batteria e revisioni. Backup dei campi leggibili, confronto con valori assenti, duplicazione, modifica e compatibilità dei backup precedenti. |
 
-I risultati verificano le parti applicative e il flusso con un ricevitore simulato. Tempi di riconnessione, persistenza delle sottoscrizioni, consumi, comportamento durante il gioco su PC e disponibilità reale delle letture opzionali richiedono telefono e controller.
+I risultati verificano le parti applicative e il flusso con trasporto e ricevitore simulati. Effetto delle scritture, ripristino, persistenza dopo riavvio, rilascio del canale su richiesta, consumi e funzionamento durante il gioco su PC richiedono telefono e controller.
 
 ## Distribuzione
 
-L’APK di distribuzione ha package `dev.stealthcompanion`, `versionName` `0.3.0-alpha`, `versionCode` 4, API minima 24 e target API 36. Il manifest esclude il permesso Internet. Il workflow verifica firma, impronta del certificato e allineamento prima della pubblicazione. L’APK firmato e il file dei digest SHA‑256 sono allegati alla pre-release. [Pre-release pubblica](https://github.com/petto10/stealth-link/releases/tag/v0.3.0-alpha) · [Processo di firma](firma-release.md)
+L’APK di distribuzione ha package `dev.stealthcompanion`, `versionName` `0.4.0-alpha`, `versionCode` 5, API minima 24 e target API 36. Gli aggiornamenti si consultano tramite un collegamento manuale nel browser e il manifest esclude il permesso Internet. Il workflow verifica firma, impronta del certificato e allineamento prima della pubblicazione. L’APK firmato e il file dei digest SHA‑256 sono allegati alla pre-release. [Pre-release pubblica](https://github.com/petto10/stealth-link/releases/tag/v0.4.0-alpha) · [Processo di firma](firma-release.md)
 
 ## Prove fisiche
 
-Nel riscontro sulla `0.2.1-alpha`, l’utente ha letto per intero 32 byte e ha osservato testo multilinea e scorrimento verticale nel dettaglio. Le foto del dettaglio mostrano i campioni ASCII fino alle sezioni 17 e 18 circa. I numeri corrispondono a un prefisso di circa 120 caratteri del campione, senza un ID che associ ogni foto a una prova precisa. Il log conferma 6 consegne GATT completate e zero interruzioni, con 673 byte di attributi e 769 byte complessivi in 43 frammenti. Le risposte del corpo da 32, 64, 128 e 255 byte sono state completate lato Android. Il confronto a parità di campione e ritardo serve per isolare l’effetto degli a capo. La conferma sulla `0.3.0-alpha` riguarda soprattutto l’ordine e la capienza del feed a pagine, il recupero con lo stesso bonding e la disponibilità delle letture opzionali. [Guida per telefono e controller](prove-telefono.md)
+Nel riscontro sulla `0.2.1-alpha`, l’utente ha letto per intero 32 byte e ha osservato testo multilinea e scorrimento verticale. Le foto mostrano circa 120 caratteri ASCII e il log registra 6 consegne GATT completate in 43 frammenti con zero interruzioni. La paginazione delle notifiche reali e la stabilità durante l’uso normale richiedono ancora conferma. Per la `0.4.0-alpha`, la guida aggiunge le prove delle tre scritture sperimentali, della rilettura, del recupero parziale e del canale impostazioni su richiesta. [Guida per telefono e controller](prove-telefono.md) · [Matrice Control Center 2](matrice-control-center-2.md)

@@ -61,6 +61,9 @@ internal fun DevicePanel(state: StealthUiState, onAction: (UiAction) -> Unit) {
                 SwitchRow(R.string.mode_notification_only, state.notificationsOnly, {
                     onAction(UiAction.SetNotificationsOnly(it))
                 }, R.string.mode_notification_only_note)
+                SwitchRow(R.string.mode_settings_on_demand, state.settingsOnDemand, {
+                    onAction(UiAction.SetSettingsOnDemand(it))
+                }, R.string.mode_settings_on_demand_note)
             } else {
                 BodyNote(R.string.mode_simulator_note)
             }

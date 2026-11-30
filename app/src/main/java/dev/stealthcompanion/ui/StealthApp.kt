@@ -167,6 +167,13 @@ fun StealthApp(state: StealthUiState, onAction: (UiAction) -> Unit) {
             }
         }
 
+        state.writePreview?.let { preview ->
+            WritePreviewDialog(preview, onAction)
+        }
+        state.profileComparison?.let { comparison ->
+            ProfileComparisonDialog(comparison) { onAction(UiAction.ClearProfileComparison) }
+        }
+
         if (showMore) {
             MoreDestinations(
                 page,
@@ -287,4 +294,7 @@ private fun UiFeedback.label(): Int = when (this) {
     UiFeedback.PROFILES_EXPORTED -> R.string.feedback_profiles_exported
     UiFeedback.DIAGNOSTICS_EXPORTED -> R.string.feedback_diagnostics_exported
     UiFeedback.FILE_ERROR -> R.string.feedback_file_error
+    UiFeedback.RELEASE_LINK_UNAVAILABLE -> R.string.feedback_release_link_unavailable
+    UiFeedback.WRITE_UNAVAILABLE -> R.string.feedback_write_unavailable
+    UiFeedback.WRITE_NO_CHANGES -> R.string.feedback_write_no_changes
 }

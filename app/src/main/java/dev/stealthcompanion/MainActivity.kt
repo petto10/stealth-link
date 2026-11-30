@@ -1,6 +1,7 @@
 package dev.stealthcompanion
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stealthcompanion.ui.LanguageMode
@@ -116,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             is UiAction.SetReversePageDelivery -> companion.setReversePageDelivery(action.value)
             is UiAction.SetMaxNotificationPages -> companion.setMaxNotificationPages(action.value)
             is UiAction.SetNotificationsOnly -> companion.setNotificationsOnly(action.value)
+            is UiAction.SetSettingsOnDemand -> companion.setSettingsOnDemand(action.value)
             is UiAction.SetSimulatorMtu -> companion.setSimulatorMtu(action.value)
             is UiAction.RunProbe -> companion.runProbe(action.capability, action.extended)
             is UiAction.SendLengthProbe -> companion.sendLengthProbe(action.spec, action.extended)
@@ -123,10 +126,23 @@ class MainActivity : AppCompatActivity() {
             is UiAction.SetObservation -> companion.setObservation(action.capability, action.value)
             UiAction.ExportDiagnostics -> exportDiagnostics.launch(createFile("text/plain", "stealth-diagnostics.txt"))
             UiAction.ReadSettings -> companion.readSettings()
+            UiAction.OpenReleasePage -> openReleasePage()
             is UiAction.AddProfile -> companion.addProfile(action.name)
             is UiAction.RemoveProfile -> companion.removeProfile(action.id)
             is UiAction.RenameProfile -> companion.renameProfile(action.id, action.name)
             is UiAction.SelectLocalProfile -> companion.selectLocalProfile(action.id)
+            is UiAction.DuplicateProfile -> companion.duplicateProfile(action.id, action.name)
+            is UiAction.UpdateProfileSettings -> companion.updateProfileSettings(action.id, action.settings)
+            is UiAction.CaptureControllerProfile -> companion.captureControllerProfile(action.name)
+            is UiAction.CompareLocalProfile -> companion.compareLocalProfile(action.id)
+            UiAction.ClearProfileComparison -> companion.clearProfileComparison()
+            is UiAction.PreviewSelectSlot -> companion.previewSelectSlot(action.slot)
+            is UiAction.PreviewRenameSlot -> companion.previewRenameSlot(action.slot, action.name)
+            is UiAction.PreviewChargeLed -> companion.previewChargeLed(action.level)
+            is UiAction.PreviewProfileTransfer -> companion.previewProfileTransfer(action.id)
+            UiAction.PreviewRestore -> companion.previewRestore()
+            is UiAction.ConfirmWrite -> companion.confirmWrite(action.nonce)
+            UiAction.CancelWrite -> companion.cancelWrite()
             UiAction.ImportProfiles -> importProfiles.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
@@ -144,6 +160,15 @@ class MainActivity : AppCompatActivity() {
                 AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
             }
             UiAction.ClearFeedback -> companion.tell(null)
+        }
+    }
+
+    private fun openReleasePage() {
+        val releases = "https://github.com/petto10/stealth-link/releases".toUri()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, releases).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            companion.tell(UiFeedback.RELEASE_LINK_UNAVAILABLE)
         }
     }
 

@@ -27,6 +27,7 @@ data class ReadOnlySystem(
     val screenTimeoutMinutes: Int,
     val sleepTimeoutMinutes: Int,
     val chargeLedBrightness: Int,
+    val ledBrightnessRaw: Int = ledBrightness * 10,
 )
 
 data class ReadOnlySettings(
@@ -83,6 +84,8 @@ data class BleState(
     val lastDeclaredBodyBytes: Int? = null,
     val extendedFragmentDelayMs: Int = BlePacingPolicy.DEFAULT_EXTENDED_DELAY_MS,
     val currentMessageLimitBytes: Int? = null,
+    val settingsOnDemand: Boolean = false,
+    val settingsWriteRunning: Boolean = false,
 )
 
 enum class BleDiagnosticEvent {
@@ -132,6 +135,10 @@ enum class BleDiagnosticEvent {
     SETTINGS_READ_REQUESTED,
     SETTINGS_READ_COMPLETED,
     SETTINGS_READ_PARTIAL,
+    SETTINGS_ON_DEMAND_CHANGED,
+    SETTINGS_ON_DEMAND_IDLE,
+    SETTINGS_WRITE_STARTED,
+    SETTINGS_WRITE_OUTCOME,
     DEVICE_STATUS_READ_COMPLETED,
     DEVICE_STATUS_READ_FAILED,
     SETTINGS_ACL_DISCONNECTED,

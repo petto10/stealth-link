@@ -61,8 +61,8 @@ class ReadOnlySettingsCodecTest {
     @Test
     fun readsUnsignedSystemFieldsAndPreservesOtherResults() {
         val previous = ReadOnlySettings(activeSlot = 2, profiles = mapOf(2 to "Sample"))
-        val frame = bytes(0xd1, 0x06, 0, 3, 5, 120, 2, 200, 8)
-        val expected = previous.copy(system = ReadOnlySystem(3, 5, 12, 2, 200, 8))
+        val frame = bytes(0xd1, 0x06, 0, 3, 5, 117, 2, 200, 8)
+        val expected = previous.copy(system = ReadOnlySystem(3, 5, 11, 2, 200, 8, ledBrightnessRaw = 117))
         assertEquals(expected, ReadOnlySettingsCodec.decode(system, frame, previous))
         assertNull(ReadOnlySettingsCodec.decode(system, frame.copyOfRange(0, 8), previous))
     }

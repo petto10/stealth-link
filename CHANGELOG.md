@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0-alpha
+
+- Sezioni di configurazione per pulsanti, analogici e grilletti, RGB, audio, vibrazione, display e alimentazione. Stato esplicito di supporto per i valori letti e le operazioni sperimentali.
+- Modifiche sperimentali con anteprima, conferma e rilettura. Gestione dell’esito parziale e ripristino esplicito per i valori precedenti disponibili.
+- Duplicazione e modifica dei profili locali, backup dei valori leggibili e confronto con il controller. Compatibilità con i backup precedenti.
+- Collegamento manuale a GitHub Releases nelle impostazioni. Conservate notifiche estese, paginazione, filtri, Solo notifiche e Laboratorio della 0.3.
+
+[Note 0.4.0-alpha in italiano e inglese](docs/releases/v0.4.0-alpha.md) · [Matrice Control Center 2](docs/matrice-control-center-2.md)
+
 ## 0.3.0-alpha
 
 - Testo esteso come impostazione iniziale, con limite di 110 byte UTF‑8 per pagina e 25 ms fra frammenti. Pagine numerate attive nel testo esteso, disattivabili globalmente o per app, con limite selezionabile da due a quattro.

@@ -2,6 +2,8 @@ package dev.stealthcompanion.ble
 
 import android.os.Handler
 import dev.stealthcompanion.configuration.ControllerDeviceStatus
+import dev.stealthcompanion.configuration.ControlCommand
+import dev.stealthcompanion.configuration.ControlReadback
 import java.util.UUID
 
 /**
@@ -21,20 +23,30 @@ internal class ReadOnlyGattSettings(
     private var staged: ReadOnlySettings? = null
     private var acknowledged = false
     private var missingResponse = false
-    private var timeout: Runnable? = null
+    var hasUnansweredQuery = false
+        private set
+    private val timeout = BleDelayedAction(
+        post = { task, delay -> handler.postDelayed(task, delay) },
+        remove = handler::removeCallbacks,
+    )
 
     fun onLinkReady(write: (ByteArray) -> Boolean) {
         writeQuery = write
+        hasUnansweredQuery = false
     }
 
-    fun onLinkEnded(clear: Boolean = false) {
+    fun onLinkEnded(clear: Boolean = false, retainCompletedSnapshot: Boolean = false) {
         writeQuery = null
-        cancelTimeout()
+        timeout.cancel()
         queue.clear()
         pending = null
         staged = null
+        hasUnansweredQuery = false
         if (snapshot.reading) diagnose(BleDiagnosticEvent.SETTINGS_READ_PARTIAL, null)
-        snapshot = if (clear) ReadOnlySettings() else snapshot.copy(reading = false, complete = false)
+        snapshot = if (clear) ReadOnlySettings() else snapshot.copy(
+            reading = false,
+            complete = retainCompletedSnapshot && snapshot.complete && !snapshot.reading,
+        )
         publish(snapshot)
     }
 
@@ -75,6 +87,27 @@ internal class ReadOnlyGattSettings(
         publish(snapshot)
     }
 
+    fun publishControlValue(value: ControlCommand) {
+        snapshot = when (value) {
+            is ControlCommand.SelectSlot -> snapshot.copy(activeSlot = value.slot)
+            is ControlCommand.SetChargeLed -> snapshot.copy(
+                chargeLedBrightness = value.level,
+                system = snapshot.system?.copy(chargeLedBrightness = value.level),
+            )
+            is ControlCommand.RenameSlot -> snapshot.copy(profiles = snapshot.profiles + (value.slot to value.name))
+        }
+        publish(snapshot)
+    }
+
+    fun invalidateControlValue(target: ControlReadback) {
+        snapshot = when (target) {
+            ControlReadback.ActiveSlot -> snapshot.copy(activeSlot = null, complete = false)
+            ControlReadback.ChargeLed -> snapshot.copy(chargeLedBrightness = null, complete = false)
+            is ControlReadback.ProfileName -> snapshot.copy(profiles = snapshot.profiles - target.slot, complete = false)
+        }
+        publish(snapshot)
+    }
+
     private fun issueNext() {
         staged = null
         pending = queue.removeFirstOrNull()
@@ -94,34 +127,36 @@ internal class ReadOnlyGattSettings(
             if (query.type.required) fail(null) else skipOptional()
             return
         }
-        timeout = Runnable {
+        timeout.replace(QUERY_TIMEOUT_MS) {
+            if (pending !== query) return@replace
             if (acknowledged) {
                 // Each reply is matched by opcode and slot. No late write callback remains.
-                cancelTimeout()
+                hasUnansweredQuery = true
+                timeout.cancel()
                 if (query.type.required) missingResponse = true
                 issueNext()
             } else {
                 fail(null)
             }
-        }.also { handler.postDelayed(it, QUERY_TIMEOUT_MS) }
+        }
     }
 
     private fun skipOptional() {
-        cancelTimeout()
+        timeout.cancel()
         issueNext()
     }
 
     private fun continueIfComplete() {
         val result = staged ?: return
         if (!acknowledged) return
-        cancelTimeout()
+        timeout.cancel()
         snapshot = result.copy(deviceStatus = snapshot.deviceStatus)
         publish(snapshot)
         issueNext()
     }
 
     private fun fail(status: Int?) {
-        cancelTimeout()
+        timeout.cancel()
         queue.clear()
         pending = null
         staged = null
@@ -130,11 +165,6 @@ internal class ReadOnlyGattSettings(
         diagnose(BleDiagnosticEvent.SETTINGS_READ_PARTIAL, status)
         // A late write callback must not acknowledge a new query on this link.
         disconnected()
-    }
-
-    private fun cancelTimeout() {
-        timeout?.let(handler::removeCallbacks)
-        timeout = null
     }
 
     companion object {

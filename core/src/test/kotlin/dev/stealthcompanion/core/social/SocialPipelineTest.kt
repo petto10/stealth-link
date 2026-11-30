@@ -81,33 +81,79 @@ class SocialPipelineTest {
         assertEquals(listOf("Ciao — Lia", "Ciao — Lia"), display.displayed.map { it.text })
     }
 
-    @Test fun oneGroupUpdateCanReachTheDisplayAsOrderedPagesWithoutReplayingTheUpdate() {
+    @Test fun freshAllowedGroupMessagesReachTheSimulatedDisplayAsNumberedPages() {
+        val delivered = ConversationMessage("Olga", "Ho già letto il messaggio", 4)
         val input = IncomingNotification(
             key = "group",
             packageName = "lab.example.chat",
             appName = "Chat",
             conversation = "Squadra",
             messages = listOf(
-                ConversationMessage("Anna", "Caffè e una nuova partita 🎮. ".repeat(3), 1),
-                ConversationMessage("Lia", "Pronti alle nove\nPortate le cuffie 🎧.", 2),
+                ConversationMessage("Anna", "Caffè e una nuova partita 🎮. ".repeat(3), 2),
+                ConversationMessage("Lia", "Pronti alle nove\nPortate le cuffie 🎧. ".repeat(3), 3),
+                delivered,
+                ConversationMessage("Ivo", "Da escludere", 5),
             ),
         )
-        val rendered = requireNotNull(SocialPolicy.render(input, AppRule(enabled = true), format = SocialFormat.EXTENDED))
+        val rule = AppRule(enabled = true, blockedContacts = setOf("Ivo"))
         val queue = SocialQueue(coalesceMs = 0)
-        assertTrue(queue.offer(rendered, 0))
-        val message = requireNotNull(queue.poll(0))
-        val plan = DisplayTextPolicy(bodyLimitBytes = 64, paged = true).render(SocialPayload(message.title, message.body))
-        val display = ControllerSimulator(mtu = 23, requestedMessageBytes = 64)
+        val previous = requireNotNull(SocialPolicy.render(input.copy(messages = listOf(delivered)), rule, format = SocialFormat.EXTENDED))
+        assertTrue(queue.offer(previous, 0))
+        assertEquals("Olga", queue.poll(0)?.sender)
+
+        val rendered = requireNotNull(SocialPolicy.render(input, rule, format = SocialFormat.EXTENDED))
+        assertTrue(queue.offer(rendered, 1))
+        val message = requireNotNull(queue.poll(1))
+        assertEquals("Lia", message.sender)
+        val bodyLimit = DisplayTextPolicy.DEFAULT_BODY_LIMIT_BYTES
+        val plan = DisplayTextPolicy(bodyLimitBytes = bodyLimit, paged = true, compactLines = true)
+            .render(SocialPayload(message.title, message.body), message.sender)
+        val display = ControllerSimulator(mtu = 23, requestedMessageBytes = bodyLimit)
         val session = SocialSession()
 
         assertFalse(plan.truncated)
         assertTrue(plan.pages.size > 1)
         plan.pages.forEachIndexed { index, page ->
-            val event = requireNotNull(session.publish("${message.deliveryKey}:$index", page, 0, allowLongResponse = true))
-            requireNotNull(display.receive(event) { request, mtu -> session.respond(request, mtu, 0) })
+            assertEquals("${index + 1}/${plan.pages.size} Lia · Squadra · Chat", page.title)
+            assertTrue(page.text.toByteArray(Charsets.UTF_8).size <= bodyLimit)
+            val deliveryKey = "${message.deliveryKey.length}:${message.deliveryKey}:${index + 1}/${plan.pages.size}"
+            val event = requireNotNull(session.publish(deliveryKey, page, 1, allowLongResponse = true))
+            requireNotNull(display.receive(event) { request, mtu -> session.respond(request, mtu, 1) })
         }
         assertEquals(plan.pages.map { it.title }, display.displayed.map { it.title })
-        assertEquals(message.body, display.displayed.joinToString("") { it.text })
-        assertFalse(queue.offer(rendered, 1))
+        val visibleBody = display.displayed.joinToString("") { it.text }
+        assertEquals(message.body.replace('\n', ' '), visibleBody)
+        assertFalse(visibleBody.contains("Ho già letto"))
+        assertFalse(visibleBody.contains("Da escludere"))
+        assertFalse(queue.offer(rendered, 2))
+    }
+
+    @Test fun lockedGroupNeverProvidesPersonalContextToTheSimulatedDisplay() {
+        val input = IncomingNotification(
+            key = "locked-chat",
+            packageName = "lab.example.chat",
+            appName = "Chat",
+            conversation = "Conversazione privata",
+            messages = listOf(ConversationMessage("Nome privato", "Dettaglio privato. ".repeat(30), 1)),
+        )
+        val rendered = requireNotNull(SocialPolicy.render(
+            input, AppRule(enabled = true), locked = true, format = SocialFormat.EXTENDED, privateText = "Nuovo avviso",
+        ))
+        val queue = SocialQueue(coalesceMs = 0)
+        assertTrue(queue.offer(rendered, 0))
+        val message = requireNotNull(queue.poll(0))
+        assertNull(message.sender)
+        assertNull(message.conversationUpdate)
+        assertEquals("Nuovo avviso", message.body)
+
+        val plan = DisplayTextPolicy(paged = true).render(SocialPayload(message.body, message.body), message.sender)
+        val page = plan.pages.single()
+        val session = SocialSession()
+        val display = ControllerSimulator(mtu = 23)
+        val event = requireNotNull(session.publish(message.deliveryKey, page, 0, allowLongResponse = true))
+        requireNotNull(display.receive(event) { request, mtu -> session.respond(request, mtu, 0) })
+        val shown = display.displayed.single()
+        assertEquals("Nuovo avviso", shown.title)
+        assertEquals("Nuovo avviso", shown.text)
     }
 }

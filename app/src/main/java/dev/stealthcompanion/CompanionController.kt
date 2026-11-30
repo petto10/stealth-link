@@ -9,6 +9,12 @@ import dev.stealthcompanion.ble.BleDeviceRole
 import dev.stealthcompanion.ble.BlePhase
 import dev.stealthcompanion.ble.BleProbe
 import dev.stealthcompanion.ble.BleRuntime
+import dev.stealthcompanion.ble.BleState
+import dev.stealthcompanion.configuration.ConfigurationStep
+import dev.stealthcompanion.configuration.ConfigurationStepOutcome
+import dev.stealthcompanion.configuration.ConfigurationWriteRequest
+import dev.stealthcompanion.configuration.ConfigurationWriteResult
+import dev.stealthcompanion.configuration.ControlCommand
 import dev.stealthcompanion.core.protocol.ControllerSimulator
 import dev.stealthcompanion.core.protocol.DisplayTextPolicy
 import dev.stealthcompanion.core.protocol.LengthProbe
@@ -23,11 +29,15 @@ import dev.stealthcompanion.core.social.SocialMessage
 import dev.stealthcompanion.core.social.SocialPolicy
 import dev.stealthcompanion.core.social.SocialQueue
 import dev.stealthcompanion.profiles.ProfileStore
+import dev.stealthcompanion.profiles.ProfileSettings
+import dev.stealthcompanion.profiles.compareWith
+import dev.stealthcompanion.profiles.toControllerProfileSnapshot
 import dev.stealthcompanion.ui.CompanionMode
 import dev.stealthcompanion.ui.ConfigurationUi
 import dev.stealthcompanion.ui.ConnectionState
 import dev.stealthcompanion.ui.ControllerRole
 import dev.stealthcompanion.ui.ControllerUi
+import dev.stealthcompanion.ui.ControllerWriteField
 import dev.stealthcompanion.ui.DiagnosticsUi
 import dev.stealthcompanion.ui.DisplayCapability
 import dev.stealthcompanion.ui.DisplayPreviewUi
@@ -36,10 +46,16 @@ import dev.stealthcompanion.ui.LengthProbeOutcome
 import dev.stealthcompanion.ui.ObservedAppUi
 import dev.stealthcompanion.ui.ProbeObservation
 import dev.stealthcompanion.ui.ProfileUi
+import dev.stealthcompanion.ui.ProfileComparisonUi
 import dev.stealthcompanion.ui.RuleUi
 import dev.stealthcompanion.ui.StealthUiState
 import dev.stealthcompanion.ui.ThemeMode
 import dev.stealthcompanion.ui.UiFeedback
+import dev.stealthcompanion.ui.WriteOutcomeRow
+import dev.stealthcompanion.ui.WriteOutcomeUi
+import dev.stealthcompanion.ui.WritePreviewRow
+import dev.stealthcompanion.ui.WritePreviewUi
+import dev.stealthcompanion.ui.WriteStatusUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,6 +90,8 @@ internal class CompanionController(private val context: Context) {
     private val queue = SocialQueue()
     private val tests = ArrayDeque<Synthetic>()
     private val lengthHistory = LengthProbeHistory()
+    private val configurationConfirmation = ConfigurationConfirmation()
+    private var lastVerifiedConfiguration: ConfigurationWriteRequest? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
@@ -95,6 +113,7 @@ internal class CompanionController(private val context: Context) {
             reversePageDelivery = preferences.reversePageDelivery,
             maxNotificationPages = preferences.maxNotificationPages,
             notificationsOnly = preferences.notificationsOnly,
+            settingsOnDemand = preferences.settingsOnDemand,
             observations = preferences.observations(),
         ),
     )
@@ -115,6 +134,7 @@ internal class CompanionController(private val context: Context) {
         BleRuntime.setLongTextEnabled(preferences.extendedText)
         BleRuntime.setExtendedFragmentDelayMs(preferences.fragmentDelayMs)
         BleRuntime.setNotificationsOnly(preferences.notificationsOnly)
+        BleRuntime.setSettingsOnDemand(preferences.settingsOnDemand)
         rules.forEach { (id, rule) -> apps[id] = ObservedAppUi(id, id, rule = rule) }
         updateApps()
         refreshProfiles()
@@ -127,6 +147,9 @@ internal class CompanionController(private val context: Context) {
                     }
                     update { ui ->
                         val settings = status.settings
+                        val address = settingsAddress(ui, status)
+                        val canUseSettings = address != null
+                        val available = canUseSettings && !settings.reading && !status.settingsWriteRunning
                         ui.copy(
                             isRunning = status.phase !in setOf(BlePhase.IDLE, BlePhase.PERMISSION_REQUIRED),
                             connection = when {
@@ -140,6 +163,12 @@ internal class CompanionController(private val context: Context) {
                             },
                             configuration = ConfigurationUi(
                                 connected = status.settingsConnected,
+                                canRead = canUseSettings && !status.settingsWriteRunning,
+                                canCapture = available && settings.toControllerProfileSnapshot().hasData,
+                                canSelectSlot = available && settings.activeSlot != null,
+                                canRenameSlot = available && settings.activeSlot?.let(settings.profiles::get)
+                                    ?.let { ControlCommand.isValidProfileName(it) } == true,
+                                canSetChargeLed = available && settings.chargeLedBrightness != null,
                                 reading = settings.reading,
                                 complete = settings.complete,
                                 powerMode = settings.powerManagement?.powerMode ?: settings.system?.powerMode,
@@ -157,6 +186,10 @@ internal class CompanionController(private val context: Context) {
                                 activeSlot = settings.activeSlot,
                                 slotNames = settings.profiles,
                             ),
+                            writeOutcome = ui.writeOutcome?.let { outcome ->
+                                outcome.copy(canRestore = available && outcome.status != WriteStatusUi.WRITING &&
+                                    lastVerifiedConfiguration?.expectedAddress == address)
+                            },
                         )
                     }
                 }
@@ -216,7 +249,8 @@ internal class CompanionController(private val context: Context) {
                 format = if (ui.extendedText) SocialFormat.EXTENDED else SocialFormat.COMPACT,
             )
             if (message == null) {
-                removeQueuedNotification(input.key)
+                queue.removePending(input.key)
+                if (activePersonalKey == input.key) activeDelivery?.cancel()
             } else {
                 queue.offer(message, SystemClock.elapsedRealtime())
             }
@@ -295,6 +329,8 @@ internal class CompanionController(private val context: Context) {
     }
 
     fun stop() {
+        cancelWrite()
+        clearProfileComparison()
         discardQueuedTests { true }
         simulatedSample = null
         activeDelivery?.cancel()
@@ -319,6 +355,7 @@ internal class CompanionController(private val context: Context) {
             return
         }
         activeDelivery?.cancel()
+        cancelWrite()
         discardQueuedTests { true }
         BleRuntime.recoverConnection()
         signal()
@@ -381,10 +418,18 @@ internal class CompanionController(private val context: Context) {
 
     fun setNotificationsOnly(value: Boolean) {
         if (state.value.notificationsOnly == value) return
+        if (value) cancelWrite()
         preferences.notificationsOnly = value
         BleRuntime.setNotificationsOnly(value)
         update { it.copy(notificationsOnly = value) }
         signal()
+    }
+
+    fun setSettingsOnDemand(value: Boolean) {
+        if (state.value.settingsOnDemand == value) return
+        preferences.settingsOnDemand = value
+        update { it.copy(settingsOnDemand = value) }
+        BleRuntime.setSettingsOnDemand(value)
     }
 
     fun setSimulatorMtu(value: Int) {
@@ -485,7 +530,7 @@ internal class CompanionController(private val context: Context) {
     }
 
     fun readSettings() {
-        if (state.value.mode != CompanionMode.CONTROLLER || !BleRuntime.state.value.settingsConnected) {
+        if (settingsAddress() == null || BleRuntime.state.value.settingsWriteRunning) {
             tell(UiFeedback.SETTINGS_UNAVAILABLE)
         } else {
             BleRuntime.refreshSettings()
@@ -500,7 +545,14 @@ internal class CompanionController(private val context: Context) {
                 update { ui ->
                     ui.copy(
                         profiles = ui.profiles.copy(
-                            local = catalog.profiles.map { ProfileUi(it.id, it.name) },
+                            local = catalog.profiles.map { profile ->
+                                ProfileUi(
+                                    profile.id, profile.name, profile.settings,
+                                    hasCapturedSlots = profile.controllerSlots != null,
+                                    transferable = profile.controllerSlots != null ||
+                                        profile.settings.system?.chargingLedBrightnessPercent?.rem(10) == 0,
+                                )
+                            },
                             selectedLocalProfileId = catalog.activeProfileId,
                         ),
                     )
@@ -516,6 +568,182 @@ internal class CompanionController(private val context: Context) {
     fun renameProfile(id: String, name: String) = editProfiles { check(profiles.rename(id, name)) }
 
     fun selectLocalProfile(id: String?) = editProfiles { check(profiles.setActive(id)) }
+
+    fun duplicateProfile(id: String, name: String) = editProfiles { checkNotNull(profiles.duplicate(id, name)) }
+
+    fun updateProfileSettings(id: String, settings: ProfileSettings) = editProfiles {
+        check(profiles.updateSettings(id, settings))
+    }
+
+    fun captureControllerProfile(name: String) {
+        val ble = BleRuntime.state.value
+        val settings = ble.settings
+        val snapshot = settings.toControllerProfileSnapshot()
+        if (settingsAddress(ble = ble) == null || settings.reading || ble.settingsWriteRunning || !snapshot.hasData) {
+            tell(UiFeedback.SETTINGS_UNAVAILABLE)
+            return
+        }
+        editProfiles { profiles.capture(name, snapshot) }
+    }
+
+    fun compareLocalProfile(id: String) {
+        val current = BleRuntime.state.value.settings.toControllerProfileSnapshot()
+        if (!current.hasData) {
+            tell(UiFeedback.SETTINGS_UNAVAILABLE)
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { profiles.list().first { it.id == id } } }
+            result.onSuccess { profile ->
+                update { it.copy(profileComparison = ProfileComparisonUi(profile.name, profile.compareWith(current))) }
+            }.onFailure { tell(UiFeedback.FILE_ERROR) }
+        }
+    }
+
+    fun clearProfileComparison() = update { it.copy(profileComparison = null) }
+
+    fun previewSelectSlot(slot: Int) = previewCommand {
+        val current = checkNotNull(BleRuntime.state.value.settings.activeSlot)
+        ConfigurationStep(ControlCommand.SelectSlot(current), ControlCommand.SelectSlot(slot))
+    }
+
+    fun previewRenameSlot(slot: Int, name: String) = previewCommand {
+        val settings = BleRuntime.state.value.settings
+        check(settings.activeSlot == slot)
+        val oldName = checkNotNull(settings.profiles[slot])
+        val newName = name.trim().also { require(it.isNotBlank()) }
+        ConfigurationStep(ControlCommand.RenameSlot(slot, oldName), ControlCommand.RenameSlot(slot, newName))
+    }
+
+    fun previewChargeLed(level: Int) = previewCommand {
+        val current = checkNotNull(BleRuntime.state.value.settings.chargeLedBrightness)
+        ConfigurationStep(ControlCommand.SetChargeLed(current), ControlCommand.SetChargeLed(level))
+    }
+
+    fun previewProfileTransfer(id: String) {
+        val address = settingsAddress() ?: return tell(UiFeedback.WRITE_UNAVAILABLE)
+        scope.launch {
+            val profile = withContext(Dispatchers.IO) { runCatching { profiles.list().first { it.id == id } } }
+            if (settingsAddress() != address) return@launch
+            profile.onSuccess { local ->
+                val settings = BleRuntime.state.value.settings
+                val active = settings.activeSlot
+                val slots = local.controllerSlots
+                val steps = buildList {
+                    if (active != null) {
+                        val previous = settings.profiles[active]
+                        val next = slots?.names?.get(active)
+                        if (previous != null && next != null && ControlCommand.isValidProfileName(previous) &&
+                            ControlCommand.isValidProfileName(next)
+                        ) add(ConfigurationStep(ControlCommand.RenameSlot(active, previous), ControlCommand.RenameSlot(active, next)))
+                    }
+                    val level = settings.chargeLedBrightness
+                    val percent = local.settings.system?.chargingLedBrightnessPercent
+                    if (level != null && level in 0..ControlCommand.MAX_CHARGE_LED_LEVEL && percent != null && percent % 10 == 0) {
+                        add(ConfigurationStep(ControlCommand.SetChargeLed(level), ControlCommand.SetChargeLed(percent / 10)))
+                    }
+                    if (active != null) slots?.activeSlot?.let { slot ->
+                        add(ConfigurationStep(ControlCommand.SelectSlot(active), ControlCommand.SelectSlot(slot)))
+                    }
+                }
+                showWritePreview(steps)
+            }.onFailure { tell(UiFeedback.FILE_ERROR) }
+        }
+    }
+
+    fun previewRestore() {
+        val previous = lastVerifiedConfiguration?.takeIf { it.expectedAddress == settingsAddress() }
+            ?: return tell(UiFeedback.WRITE_UNAVAILABLE)
+        showWritePreview(previous.steps.asReversed().map { ConfigurationStep(it.after, it.before) }, restoring = true)
+    }
+
+    fun cancelWrite() {
+        configurationConfirmation.clear()
+        update { it.copy(writePreview = null) }
+    }
+
+    fun confirmWrite(nonce: Long) {
+        if (state.value.writeOutcome?.status == WriteStatusUi.WRITING) return
+        val staged = configurationConfirmation.consume(nonce, settingsAddress())
+        if (staged == null) {
+            if (state.value.writePreview?.nonce == nonce) cancelWrite()
+            return
+        }
+        update {
+            it.copy(writePreview = null, writeOutcome = WriteOutcomeUi(WriteStatusUi.WRITING, totalSteps = staged.request.steps.size))
+        }
+        scope.launch {
+            val result = BleRuntime.applyConfiguration(staged.request)
+            recordWriteResult(staged, result)
+        }
+    }
+
+    private fun previewCommand(buildStep: () -> ConfigurationStep) {
+        runCatching(buildStep).onSuccess { showWritePreview(listOf(it)) }
+            .onFailure { tell(UiFeedback.WRITE_UNAVAILABLE) }
+    }
+
+    private fun showWritePreview(steps: List<ConfigurationStep>, restoring: Boolean = false) {
+        val address = settingsAddress() ?: return tell(UiFeedback.WRITE_UNAVAILABLE)
+        if (state.value.writeOutcome?.status == WriteStatusUi.WRITING || BleRuntime.state.value.settings.reading) {
+            return tell(UiFeedback.WRITE_UNAVAILABLE)
+        }
+        val changed = steps.filter { it.before != it.after }
+        if (changed.isEmpty()) return tell(UiFeedback.WRITE_NO_CHANGES)
+        val staged = configurationConfirmation.stage(address, changed, restoring)
+        update { it.copy(writePreview = WritePreviewUi(staged.nonce, changed.map(::writePreviewRow))) }
+    }
+
+    private fun recordWriteResult(staged: ConfigurationConfirmation.Draft, result: ConfigurationWriteResult) {
+        val verified = result.steps.filter { it.outcome == ConfigurationStepOutcome.CONFIRMED }.map { it.step }
+        val address = staged.request.expectedAddress
+        if (verified.isNotEmpty()) {
+            if (staged.restoring) {
+                val previous = lastVerifiedConfiguration?.takeIf { it.expectedAddress == address }
+                lastVerifiedConfiguration = previous?.steps?.filterNot { step ->
+                    verified.any { it.before == step.after && it.after == step.before }
+                }?.takeIf { it.isNotEmpty() }?.let { ConfigurationWriteRequest(address, it) }
+            } else {
+                lastVerifiedConfiguration = ConfigurationWriteRequest(address, verified)
+            }
+        }
+        val total = staged.request.steps.size
+        val status = when {
+            verified.size == total -> WriteStatusUi.VERIFIED
+            verified.isNotEmpty() -> WriteStatusUi.PARTIAL
+            result.steps.any { it.outcome == ConfigurationStepOutcome.UNCERTAIN } -> WriteStatusUi.UNCONFIRMED
+            else -> WriteStatusUi.FAILED
+        }
+        update { ui ->
+            ui.copy(writeOutcome = WriteOutcomeUi(
+                status, verified.size, total,
+                canRestore = lastVerifiedConfiguration?.expectedAddress?.let { it == settingsAddress() } == true,
+                rows = result.steps.map { WriteOutcomeRow(writePreviewRow(it.step), it.outcome) },
+            ))
+        }
+    }
+
+    private fun settingsAddress(ui: StealthUiState = state.value, ble: BleState = BleRuntime.state.value): String? {
+        if (ui.mode != CompanionMode.CONTROLLER || ui.notificationsOnly || !ui.bluetoothPermission ||
+            ble.phase in setOf(BlePhase.IDLE, BlePhase.BLUETOOTH_OFF, BlePhase.PERMISSION_REQUIRED) ||
+            (!ble.settingsConnected && !ui.settingsOnDemand)
+        ) return null
+        return listOfNotNull(ui.selectedDeviceId, ui.selectedSocialDeviceId).firstOrNull { id ->
+            ui.devices.any { it.id == id && it.role != ControllerRole.SOCIAL }
+        }
+    }
+
+    private fun writePreviewRow(step: ConfigurationStep): WritePreviewRow = when (val after = step.after) {
+        is ControlCommand.SelectSlot -> WritePreviewRow(
+            ControllerWriteField.ACTIVE_SLOT, (step.before as ControlCommand.SelectSlot).slot.toString(), after.slot.toString(),
+        )
+        is ControlCommand.RenameSlot -> WritePreviewRow(
+            ControllerWriteField.SLOT_NAME, (step.before as ControlCommand.RenameSlot).name, after.name, after.slot,
+        )
+        is ControlCommand.SetChargeLed -> WritePreviewRow(
+            ControllerWriteField.CHARGE_LED, (step.before as ControlCommand.SetChargeLed).level.toString(), after.level.toString(),
+        )
+    }
 
     fun tell(message: UiFeedback?) = update { it.copy(feedback = message) }
 

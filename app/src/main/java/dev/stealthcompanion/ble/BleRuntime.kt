@@ -3,6 +3,8 @@ package dev.stealthcompanion.ble
 import android.app.Application
 import android.content.Intent
 import android.os.Build
+import dev.stealthcompanion.configuration.ConfigurationWriteRequest
+import dev.stealthcompanion.configuration.ConfigurationWriteResult
 import dev.stealthcompanion.core.protocol.ProtocolOptions
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicReference
@@ -50,6 +52,7 @@ object BleRuntime {
     fun setLongTextEnabled(enabled: Boolean) = controller.setLongTextEnabled(enabled)
     fun setExtendedFragmentDelayMs(delayMs: Int) = controller.setExtendedFragmentDelayMs(delayMs)
     fun setNotificationsOnly(enabled: Boolean) = controller.setNotificationsOnly(enabled)
+    fun setSettingsOnDemand(enabled: Boolean) = controller.setSettingsOnDemand(enabled)
     internal fun markProbeDetail(id: Long) = controller.markProbeDetail(id)
 
     internal suspend fun send(
@@ -69,12 +72,16 @@ object BleRuntime {
     fun discardPersonal() = controller.discardPersonal()
 
     fun refreshSettings() = controller.refreshSettings()
+    internal suspend fun applyConfiguration(request: ConfigurationWriteRequest): ConfigurationWriteResult =
+        controller.applyConfiguration(request)
 
     fun exportDiagnostics(): String = buildString {
         val current = state.value
         appendLine("Stealth Link BLE diagnostics v3")
         appendLine("phase=${current.phase.name}")
         appendLine("notifications_only=${current.notificationsOnly}")
+        appendLine("settings_on_demand=${current.settingsOnDemand}")
+        appendLine("settings_write_running=${current.settingsWriteRunning}")
         appendLine("social_server_registered=${current.socialRegistered}")
         appendLine("social_peer_connected=${current.socialPeerConnected}")
         appendLine("notification_source_subscribed=${current.notificationSourceSubscribed}")

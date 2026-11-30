@@ -1,7 +1,10 @@
 package dev.stealthcompanion.ui
 
+import dev.stealthcompanion.configuration.ConfigurationStepOutcome
 import dev.stealthcompanion.core.protocol.DisplayTextPolicy
 import dev.stealthcompanion.core.protocol.LengthProbe
+import dev.stealthcompanion.profiles.ProfileComparison
+import dev.stealthcompanion.profiles.ProfileSettings
 
 enum class CompanionMode { SIMULATOR, CONTROLLER }
 enum class ControllerRole { CONFIGURATION, SOCIAL, BOTH }
@@ -16,7 +19,7 @@ enum class LengthProbeOutcome { QUEUED, GATT_COMPLETE, SIMULATOR_COMPLETE, INCOM
 enum class UiFeedback {
     TEST_QUEUED, TEST_UNAVAILABLE, PROBE_QUEUED, PROBE_MANUAL, PROBE_UNAVAILABLE,
     SETTINGS_REQUESTED, SETTINGS_UNAVAILABLE,
-    PROFILES_IMPORTED, PROFILES_EXPORTED, DIAGNOSTICS_EXPORTED, FILE_ERROR,
+    PROFILES_IMPORTED, PROFILES_EXPORTED, DIAGNOSTICS_EXPORTED, FILE_ERROR, RELEASE_LINK_UNAVAILABLE, WRITE_UNAVAILABLE, WRITE_NO_CHANGES,
 }
 
 data class RuleUi(
@@ -66,7 +69,37 @@ data class DiagnosticsUi(
     val lastSentBodyBytes: Int? = null,
 )
 
-data class ProfileUi(val id: String, val name: String)
+data class ProfileUi(
+    val id: String,
+    val name: String,
+    val settings: ProfileSettings = ProfileSettings(),
+    val hasCapturedSlots: Boolean = false,
+    val transferable: Boolean = false,
+)
+
+data class ProfileComparisonUi(val profileName: String, val comparison: ProfileComparison)
+
+enum class ControllerWriteField { ACTIVE_SLOT, SLOT_NAME, CHARGE_LED }
+enum class WriteStatusUi { WRITING, VERIFIED, UNCONFIRMED, PARTIAL, FAILED }
+
+data class WritePreviewRow(
+    val field: ControllerWriteField,
+    val before: String?,
+    val after: String?,
+    val slot: Int? = null,
+)
+
+data class WritePreviewUi(val nonce: Long, val changes: List<WritePreviewRow>)
+
+data class WriteOutcomeRow(val change: WritePreviewRow, val outcome: ConfigurationStepOutcome)
+
+data class WriteOutcomeUi(
+    val status: WriteStatusUi,
+    val verifiedSteps: Int = 0,
+    val totalSteps: Int = 0,
+    val canRestore: Boolean = false,
+    val rows: List<WriteOutcomeRow> = emptyList(),
+)
 
 data class ProfilesUi(
     val local: List<ProfileUi> = emptyList(),
@@ -77,6 +110,11 @@ data class ProfilesUi(
 
 data class ConfigurationUi(
     val connected: Boolean = false,
+    val canRead: Boolean = false,
+    val canCapture: Boolean = false,
+    val canSelectSlot: Boolean = false,
+    val canRenameSlot: Boolean = false,
+    val canSetChargeLed: Boolean = false,
     val reading: Boolean = false,
     val complete: Boolean = false,
     val powerMode: Int? = null,
@@ -103,11 +141,15 @@ data class StealthUiState(
     val selectedDeviceId: String? = null,
     val selectedSocialDeviceId: String? = null,
     val notificationsOnly: Boolean = false,
+    val settingsOnDemand: Boolean = false,
     val apps: List<ObservedAppUi> = emptyList(),
     val preview: DisplayPreviewUi? = null,
     val diagnostics: DiagnosticsUi = DiagnosticsUi(),
     val profiles: ProfilesUi = ProfilesUi(),
     val configuration: ConfigurationUi = ConfigurationUi(),
+    val writePreview: WritePreviewUi? = null,
+    val writeOutcome: WriteOutcomeUi? = null,
+    val profileComparison: ProfileComparisonUi? = null,
     val probesEnabled: Boolean = false,
     val relaxedSynthetic: Boolean = false,
     val extendedText: Boolean = true,
@@ -134,6 +176,7 @@ sealed interface UiAction {
     data class SelectDevice(val id: String) : UiAction
     data class SelectSocialDevice(val id: String?) : UiAction
     data class SetNotificationsOnly(val value: Boolean) : UiAction
+    data class SetSettingsOnDemand(val value: Boolean) : UiAction
     data object StartCompanion : UiAction
     data object StopCompanion : UiAction
     data object RecoverConnection : UiAction
@@ -157,13 +200,26 @@ sealed interface UiAction {
     data class SetObservation(val capability: DisplayCapability, val value: ProbeObservation) : UiAction
     data object ExportDiagnostics : UiAction
     data object ReadSettings : UiAction
+    data class PreviewSelectSlot(val slot: Int) : UiAction
+    data class PreviewRenameSlot(val slot: Int, val name: String) : UiAction
+    data class PreviewChargeLed(val level: Int) : UiAction
+    data class PreviewProfileTransfer(val id: String) : UiAction
+    data object PreviewRestore : UiAction
+    data class ConfirmWrite(val nonce: Long) : UiAction
+    data object CancelWrite : UiAction
     data class AddProfile(val name: String) : UiAction
     data class RenameProfile(val id: String, val name: String) : UiAction
+    data class DuplicateProfile(val id: String, val name: String) : UiAction
+    data class UpdateProfileSettings(val id: String, val settings: ProfileSettings) : UiAction
+    data class CaptureControllerProfile(val name: String) : UiAction
+    data class CompareLocalProfile(val id: String) : UiAction
+    data object ClearProfileComparison : UiAction
     data class SelectLocalProfile(val id: String?) : UiAction
     data class RemoveProfile(val id: String) : UiAction
     data object ImportProfiles : UiAction
     data object ExportProfiles : UiAction
     data class SetTheme(val value: ThemeMode) : UiAction
     data class SetLanguage(val value: LanguageMode) : UiAction
+    data object OpenReleasePage : UiAction
     data object ClearFeedback : UiAction
 }

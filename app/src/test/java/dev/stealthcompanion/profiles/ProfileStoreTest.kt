@@ -78,7 +78,7 @@ class ProfileStoreTest {
     @Test
     fun rejectsMalformedOrUnsupportedDocuments() {
         val valid = ProfileArchive.encode(emptyList()).decodeToString()
-        val unsupported = JSONObject(valid).put("version", 2).toString()
+        val unsupported = JSONObject(valid).put("version", 3).toString()
         val wrongType = JSONObject(valid).put("version", "1").toString()
         val tooDeep = "[".repeat(32) + "]".repeat(32)
         val inputs = listOf(
@@ -174,6 +174,59 @@ class ProfileStoreTest {
         backing.failWrites = false
         assertTrue(store.delete(chosen.id))
         assertEquals(LocalProfileCatalog(listOf(remaining)), store.snapshot())
+    }
+
+    @Test
+    fun capturesAndDuplicatesReadableSettingsWithoutChangingTheActiveLocalProfile() {
+        val store = ProfileStore(MemoryProfileStorage())
+        val selected = store.create("Local")
+        assertTrue(store.setActive(selected.id))
+        val slots = ControllerSlotSnapshot(10, mapOf(2 to "", 10 to "Città 🎮"))
+        val system = SystemSettings(powerMode = PowerMode.ECO, chargingLedBrightnessPercent = 30)
+        val captured = store.capture("  Controller  ", ControllerProfileSnapshot(system, slots))
+        val duplicate = requireNotNull(store.duplicate(captured.id, "Duplicate"))
+        val edited = ProfileSettings(system = system.copy(chargingLedBrightnessPercent = 80))
+        assertTrue(store.updateSettings(duplicate.id, edited))
+        assertFalse(store.updateSettings("missing", edited))
+        assertNull(store.duplicate("missing", "Unknown"))
+        assertThrows(IllegalArgumentException::class.java) { store.capture("Missing data", ControllerProfileSnapshot()) }
+        assertNotEquals(captured.id, duplicate.id)
+        assertEquals(
+            LocalProfileCatalog(listOf(selected, captured, duplicate.copy(settings = edited)), selected.id),
+            store.snapshot(),
+        )
+        assertEquals("Controller", captured.name)
+        assertEquals(ProfileSettings(system = system), captured.settings)
+        assertEquals(slots, duplicate.controllerSlots)
+    }
+
+    @Test
+    fun versionTwoArchiveRoundTripsObservedSlotsAndRejectsWrongVersionOrDuplicates() {
+        val source = ProfileStore(MemoryProfileStorage())
+        val captured = source.capture(
+            "Snapshot",
+            ControllerProfileSnapshot(controllerSlots = ControllerSlotSnapshot(3, mapOf(3 to "", 6 to "Profile"))),
+        )
+        val output = ByteArrayOutputStream()
+        assertEquals(1, source.exportProfiles(output))
+        val external = JSONObject(output.toString("UTF-8"))
+        assertEquals(2, external.getInt("version"))
+
+        val target = ProfileStore(MemoryProfileStorage())
+        val selected = target.create("Keep selected")
+        assertTrue(target.setActive(selected.id))
+        assertEquals(ProfileImportResult(1, 0, 0), target.importProfiles(output.toByteArray().inputStream()))
+        val merged = LocalProfileCatalog(listOf(selected, captured), selected.id)
+        assertEquals(merged, target.snapshot())
+
+        external.put("version", 1)
+        assertThrows(Exception::class.java) { target.importProfiles(external.toString().byteInputStream()) }
+        external.put("version", 2)
+        val slots = external.getJSONArray("profiles").getJSONObject(0)
+            .getJSONObject("controllerSlots").getJSONArray("names")
+        slots.put(slots.getJSONObject(0))
+        assertThrows(Exception::class.java) { target.importProfiles(external.toString().byteInputStream()) }
+        assertEquals(merged, target.snapshot())
     }
 
 

@@ -7,6 +7,7 @@ data class LocalProfile(
     val id: String,
     val name: String,
     val settings: ProfileSettings = ProfileSettings(),
+    val controllerSlots: ControllerSlotSnapshot? = null,
 ) {
     init {
         require(UUID.fromString(id).toString() == id) { "Invalid profile identifier" }
@@ -16,6 +17,23 @@ data class LocalProfile(
         ) { "Invalid profile name" }
     }
 }
+
+data class ControllerSlotSnapshot(
+    val activeSlot: Int? = null,
+    val names: Map<Int, String> = emptyMap(),
+) {
+    init {
+        require(activeSlot != null || names.isNotEmpty()) { "Empty controller slot snapshot" }
+        require(activeSlot == null || activeSlot in 1..10) { "Invalid controller slot" }
+        require(names.all { (slot, name) -> slot in 1..10 && isReadableSlotName(name) }) {
+            "Invalid controller slot name"
+        }
+    }
+}
+
+internal fun isReadableSlotName(name: String): Boolean = name.length <= 16 &&
+    StandardCharsets.UTF_8.newEncoder().canEncode(name) && name.encodeToByteArray().size <= 16 &&
+    name.none(Char::isISOControl)
 
 // These are local values in user-facing units. A future device adapter maps them to firmware values.
 data class ProfileSettings(

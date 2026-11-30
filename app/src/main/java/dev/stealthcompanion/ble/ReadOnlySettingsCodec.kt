@@ -64,6 +64,7 @@ internal object ReadOnlySettingsCodec {
             screenTimeoutMinutes = frame.valueAt(6),
             sleepTimeoutMinutes = frame.valueAt(7),
             chargeLedBrightness = frame.valueAt(8),
+            ledBrightnessRaw = frame.valueAt(5),
         )
         return snapshot.copy(system = system)
     }

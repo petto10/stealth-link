@@ -23,19 +23,45 @@ class ProfileStore internal constructor(private val storage: ProfileStorage) {
 
     fun create(name: String): LocalProfile = synchronized(lock) {
         val catalog = read()
+        append(catalog, LocalProfile(newId(catalog), name.trim()))
+    }
+
+    fun duplicate(id: String, name: String): LocalProfile? = synchronized(lock) {
+        val catalog = read()
+        val existing = catalog.profiles.firstOrNull { it.id == id } ?: return@synchronized null
+        append(catalog, existing.copy(id = newId(catalog), name = name.trim()))
+    }
+
+    fun capture(name: String, snapshot: ControllerProfileSnapshot): LocalProfile = synchronized(lock) {
+        require(snapshot.hasData) { "No readable controller settings" }
+        val catalog = read()
+        val profile = LocalProfile(
+            id = newId(catalog),
+            name = name.trim(),
+            settings = ProfileSettings(system = snapshot.system),
+            controllerSlots = snapshot.controllerSlots,
+        )
+        append(catalog, profile)
+    }
+
+    private fun newId(catalog: LocalProfileCatalog): String {
         var id: String
         do {
             id = UUID.randomUUID().toString()
         } while (catalog.profiles.any { it.id == id })
+        return id
+    }
 
-        val created = LocalProfile(id, name.trim())
-        write(catalog.copy(profiles = catalog.profiles + created))
-        created
+    private fun append(catalog: LocalProfileCatalog, profile: LocalProfile): LocalProfile {
+        write(catalog.copy(profiles = catalog.profiles + profile))
+        return profile
     }
 
     fun replace(profile: LocalProfile): Boolean = updateProfile(profile.id) { profile }
 
     fun rename(id: String, name: String): Boolean = updateProfile(id) { it.copy(name = name.trim()) }
+
+    fun updateSettings(id: String, settings: ProfileSettings): Boolean = updateProfile(id) { it.copy(settings = settings) }
 
     private fun updateProfile(id: String, transform: (LocalProfile) -> LocalProfile): Boolean = synchronized(lock) {
         val catalog = read()

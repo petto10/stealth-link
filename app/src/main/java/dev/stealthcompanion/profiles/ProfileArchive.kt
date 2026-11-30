@@ -13,7 +13,8 @@ internal object ProfileArchive {
     private const val MAX_BYTES = 512 * 1024
     private const val FORMAT = "stealth-companion-profiles"
     private const val LOCAL_FORMAT = "stealth-companion-local-profiles"
-    private const val VERSION = 1
+    private const val PROFILE_VERSION = 1
+    private const val SNAPSHOT_VERSION = 2
 
     fun encode(profiles: List<LocalProfile>): ByteArray = serialize(encodeProfiles(profiles, FORMAT))
 
@@ -31,7 +32,8 @@ internal object ProfileArchive {
         validateList(profiles)
         val entries = JSONArray()
         profiles.forEach { entries.put(entry(it)) }
-        return JSONObject().put("format", format).put("version", VERSION).put("profiles", entries)
+        val version = if (profiles.any { it.controllerSlots != null }) SNAPSHOT_VERSION else PROFILE_VERSION
+        return JSONObject().put("format", format).put("version", version).put("profiles", entries)
     }
 
     private fun serialize(root: JSONObject): ByteArray = (root.toString(2) + "\n").toByteArray(StandardCharsets.UTF_8)
@@ -67,10 +69,11 @@ internal object ProfileArchive {
         if (format == LOCAL_FORMAT) root.requireKeys("format", "version", "profiles", "activeProfileId")
         else root.requireKeys("format", "version", "profiles")
         require(root.string("format") == format) { "Unrecognized profile backup format" }
-        require(root.integer("version") == VERSION) { "Unsupported profile backup version" }
+        val version = root.integer("version")
+        require(version == PROFILE_VERSION || version == SNAPSHOT_VERSION) { "Unsupported profile backup version" }
         val values = root.getJSONArray("profiles")
         require(values.length() <= MAX_PROFILES) { "Too many profiles" }
-        return List(values.length()) { index -> decodeEntry(values.getJSONObject(index)) }
+        return List(values.length()) { index -> decodeEntry(values.getJSONObject(index), version == SNAPSHOT_VERSION) }
             .also(::validateList)
     }
 
@@ -78,7 +81,14 @@ internal object ProfileArchive {
         "id" to profile.id,
         "name" to profile.name,
         "settings" to encodeSettings(profile.settings),
+        "controllerSlots" to profile.controllerSlots?.let(::encodeSlots),
     )
+
+    private fun encodeSlots(snapshot: ControllerSlotSnapshot): JSONObject {
+        val names = JSONArray()
+        snapshot.names.toSortedMap().forEach { (slot, name) -> names.put(json("slot" to slot, "name" to name)) }
+        return json("activeSlot" to snapshot.activeSlot, "names" to names)
+    }
 
     private fun encodeSettings(settings: ProfileSettings): JSONObject = json(
         "mapping" to settings.mapping?.let { mapping ->
@@ -117,13 +127,31 @@ internal object ProfileArchive {
         },
     )
 
-    private fun decodeEntry(value: JSONObject): LocalProfile {
-        value.requireKeys("id", "name", "settings")
+    private fun decodeEntry(value: JSONObject, allowsSnapshot: Boolean): LocalProfile {
+        if (allowsSnapshot) value.requireKeys("id", "name", "settings", "controllerSlots")
+        else value.requireKeys("id", "name", "settings")
         return LocalProfile(
             id = requireNotNull(value.string("id")),
             name = requireNotNull(value.string("name")),
             settings = decodeSettings(value.getJSONObject("settings")),
+            controllerSlots = value.section("controllerSlots")?.let(::decodeSlots),
         )
+    }
+
+    private fun decodeSlots(value: JSONObject): ControllerSlotSnapshot {
+        value.requireKeys("activeSlot", "names")
+        val indexed = value.getJSONArray("names")
+        require(indexed.length() <= 10) { "Too many controller slots" }
+        val names = buildMap {
+            for (index in 0 until indexed.length()) {
+                val entry = indexed.getJSONObject(index)
+                entry.requireKeys("slot", "name")
+                val slot = requireNotNull(entry.integer("slot"))
+                val name = requireNotNull(entry.string("name"))
+                require(put(slot, name) == null) { "Duplicate controller slot" }
+            }
+        }
+        return ControllerSlotSnapshot(value.integer("activeSlot"), names)
     }
 
     private fun decodeSettings(value: JSONObject): ProfileSettings {

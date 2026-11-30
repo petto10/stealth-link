@@ -1,5 +1,7 @@
 package dev.stealthcompanion.ui
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import dev.stealthcompanion.R
@@ -29,6 +31,13 @@ internal fun SettingsPanel(state: StealthUiState, onAction: (UiAction) -> Unit) 
                 ChoiceRow(stringResource(label), language == state.language) {
                     onAction(UiAction.SetLanguage(language))
                 }
+            }
+        }
+        Panel {
+            SectionTitle(R.string.settings_updates)
+            BodyNote(R.string.settings_updates_note)
+            OutlinedButton(onClick = { onAction(UiAction.OpenReleasePage) }) {
+                Text(stringResource(R.string.settings_open_releases))
             }
         }
     }

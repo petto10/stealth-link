@@ -111,10 +111,14 @@ class SocialQueue(
         return pending.values.minOfOrNull { it.expiresAt }
     }
 
+    /** A temporarily filtered update drops queued content and keeps the delivery history of its active key. */
+    @Synchronized
+    fun removePending(key: String): Boolean = pending.remove(key) != null
+
     @Synchronized
     fun remove(key: String): Boolean {
         dispatched.remove(key)
-        return pending.remove(key) != null
+        return removePending(key)
     }
 
     @Synchronized

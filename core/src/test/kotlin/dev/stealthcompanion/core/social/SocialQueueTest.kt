@@ -191,6 +191,27 @@ class SocialQueueTest {
     }
 
     @Test
+    fun temporarilyFilteredGroupDropsPendingTextAndKeepsDispatchedIdentity() {
+        val queue = SocialQueue(coalesceMs = 0)
+        val dispatched = ConversationMessage("Ada", "Già inviato", 1)
+        val fresh = ConversationMessage("Lia", "Nuovo", 2)
+        val previous = conversation(dispatched)
+        val update = conversation(dispatched, fresh)
+        assertTrue(queue.offer(previous, 0))
+        assertEquals("Già inviato — Ada", queue.poll(0)?.body)
+        assertTrue(queue.offer(update, 1))
+        assertTrue(queue.removePending(update.key))
+        assertNull(queue.poll(1))
+
+        assertFalse(queue.offer(previous, 2))
+        assertTrue(queue.offer(update, 3))
+        assertEquals("Nuovo — Lia", queue.poll(3)?.body)
+
+        queue.remove(update.key)
+        assertTrue(queue.offer(previous, 4))
+    }
+
+    @Test
     fun groupLayoutOnlyChangesDoNotReplayDispatchedExtendedText() {
         val queue = SocialQueue(coalesceMs = 0)
         val source = ConversationMessage("Lia Rossi", "Prima\nSeconda", 1)

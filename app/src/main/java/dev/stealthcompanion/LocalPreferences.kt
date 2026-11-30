@@ -53,6 +53,9 @@ internal class LocalPreferences(context: Context) {
     var notificationsOnly: Boolean
         get() = data.getBoolean("notifications_only", false)
         set(value) { data.edit { putBoolean("notifications_only", value) } }
+    var settingsOnDemand: Boolean
+        get() = data.getBoolean("settings_on_demand", false)
+        set(value) { data.edit { putBoolean("settings_on_demand", value) } }
 
     fun nextLengthProbeId(): Long {
         val next = data.getLong("last_length_probe_id", 0L) + 1

@@ -1,7 +1,10 @@
 package dev.stealthcompanion.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -24,12 +27,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stealthcompanion.R
+import java.nio.charset.StandardCharsets
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProfilesPanel(state: StealthUiState, onAction: (UiAction) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProfileUi?>(null) }
     var deleting by remember { mutableStateOf<ProfileUi?>(null) }
+    var duplicating by remember { mutableStateOf<ProfileUi?>(null) }
+    var editing by remember { mutableStateOf<ProfileUi?>(null) }
+    var capturing by remember { mutableStateOf(false) }
+    BackHandler(enabled = editing != null) { editing = null }
+    editing?.let { profile ->
+        LocalProfileEditor(profile, onDismiss = { editing = null }) { draft ->
+            onAction(UiAction.UpdateProfileSettings(profile.id, draft))
+            editing = null
+        }
+        return
+    }
     Page(R.string.profile_title, R.string.profile_intro) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -45,13 +61,24 @@ internal fun ProfilesPanel(state: StealthUiState, onAction: (UiAction) -> Unit) 
                         ChoiceRow(profile.name, profile.id == state.profiles.selectedLocalProfileId) {
                             onAction(UiAction.SelectLocalProfile(profile.id))
                         }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        if (profile.hasCapturedSlots) BodyNote(R.string.profile_contains_controller_slots)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { editing = profile }) {
+                                Text(stringResource(R.string.profile_edit_values))
+                            }
                             TextButton(onClick = { renaming = profile }) {
                                 Text(stringResource(R.string.profile_rename))
+                            }
+                            TextButton(onClick = { duplicating = profile }) {
+                                Text(stringResource(R.string.profile_duplicate))
+                            }
+                            TextButton(onClick = { onAction(UiAction.CompareLocalProfile(profile.id)) }) {
+                                Text(stringResource(R.string.profile_compare))
+                            }
+                            if (profile.transferable) {
+                                TextButton(onClick = { onAction(UiAction.PreviewProfileTransfer(profile.id)) }) {
+                                    Text(stringResource(R.string.profile_prepare_transfer))
+                                }
                             }
                             TextButton(onClick = { deleting = profile }) {
                                 Text(stringResource(R.string.action_remove))
@@ -75,11 +102,8 @@ internal fun ProfilesPanel(state: StealthUiState, onAction: (UiAction) -> Unit) 
                 }
             }
         }
-        val canRead = state.mode == CompanionMode.CONTROLLER && !state.notificationsOnly &&
-            state.configuration.connected && !state.configuration.reading
-        ControllerSlots(state.profiles, canRead) {
-            onAction(UiAction.ReadSettings)
-        }
+        ControllerSlots(state, onAction, onCapture = { capturing = true })
+        WriteResultPanel(state.writeOutcome, onAction)
     }
     if (adding) {
         ProfileNameDialog(
@@ -105,6 +129,28 @@ internal fun ProfilesPanel(state: StealthUiState, onAction: (UiAction) -> Unit) 
             )
         }
     }
+    duplicating?.let { profile ->
+        ProfileNameDialog(
+            title = stringResource(R.string.profile_duplicate),
+            initialName = profile.name,
+            onDismiss = { duplicating = null },
+            onSave = { name ->
+                onAction(UiAction.DuplicateProfile(profile.id, name))
+                duplicating = null
+            },
+        )
+    }
+    if (capturing) {
+        ProfileNameDialog(
+            title = stringResource(R.string.profile_capture),
+            initialName = stringResource(R.string.profile_backup_name),
+            onDismiss = { capturing = false },
+            onSave = { name ->
+                onAction(UiAction.CaptureControllerProfile(name))
+                capturing = false
+            },
+        )
+    }
     deleting?.let { profile ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -124,7 +170,10 @@ internal fun ProfilesPanel(state: StealthUiState, onAction: (UiAction) -> Unit) 
 }
 
 @Composable
-private fun ControllerSlots(profiles: ProfilesUi, canRead: Boolean, read: () -> Unit) {
+private fun ControllerSlots(state: StealthUiState, onAction: (UiAction) -> Unit, onCapture: () -> Unit) {
+    val profiles = state.profiles
+    val configuration = state.configuration
+    var renameSlot by remember { mutableStateOf<Int?>(null) }
     Panel {
         SectionTitle(R.string.profile_slots)
         if (profiles.slotNames.isEmpty() && profiles.activeSlot == null) {
@@ -132,38 +181,69 @@ private fun ControllerSlots(profiles: ProfilesUi, canRead: Boolean, read: () -> 
         } else {
             (1..10).forEach { slot ->
                 val name = profiles.slotNames[slot]
-                val displayName = when {
-                    name == null -> stringResource(R.string.configuration_undefined)
-                    name.isBlank() -> stringResource(R.string.profile_slot_unnamed)
-                    else -> name
-                }
-                val slotLabel = stringResource(R.string.profile_slot_name, slot)
+                val active = slot == profiles.activeSlot
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "$slotLabel · $displayName",
+                        "${stringResource(R.string.profile_slot_name, slot)} · ${previewValue(name)}",
                         modifier = Modifier.weight(1f),
                         fontWeight = FontWeight.Medium,
                     )
-                    if (slot == profiles.activeSlot) {
+                    if (active) {
                         Text(
                             stringResource(R.string.profile_slot_active),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.secondary,
                         )
+                    } else if (configuration.canSelectSlot) {
+                        TextButton(onClick = { onAction(UiAction.PreviewSelectSlot(slot)) }) {
+                            Text(stringResource(R.string.profile_choose_slot))
+                        }
+                    }
+                }
+                if (active && name != null && configuration.canRenameSlot) {
+                    TextButton(onClick = { renameSlot = slot }) {
+                        Text(stringResource(R.string.profile_rename_active))
                     }
                 }
             }
         }
-        OutlinedButton(enabled = canRead, onClick = read) { Text(stringResource(R.string.profile_read)) }
+        OutlinedButton(
+            enabled = configuration.canRead && !configuration.reading,
+            onClick = { onAction(UiAction.ReadSettings) },
+        ) { Text(stringResource(R.string.profile_read)) }
+        if (configuration.canCapture) {
+            OutlinedButton(onClick = onCapture) { Text(stringResource(R.string.profile_capture)) }
+            BodyNote(R.string.profile_capture_note)
+        }
+    }
+    renameSlot?.let { slot ->
+        ProfileNameDialog(
+            title = stringResource(R.string.profile_rename_active),
+            initialName = profiles.slotNames[slot].orEmpty(),
+            onDismiss = { renameSlot = null },
+            controllerName = true,
+            onSave = { name ->
+                renameSlot = null
+                onAction(UiAction.PreviewRenameSlot(slot, name))
+            },
+        )
     }
 }
 
 @Composable
-private fun ProfileNameDialog(title: String, initialName: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun ProfileNameDialog(
+    title: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    controllerName: Boolean = false,
+    onSave: (String) -> Unit,
+) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     val trimmedName = name.trim()
-    val valid = trimmedName.isNotEmpty() && trimmedName.codePointCount(0, trimmedName.length) <= 64 &&
-        trimmedName.none(Char::isISOControl)
+    val allowedLength = if (controllerName) trimmedName.encodeToByteArray().size <= 15
+    else trimmedName.codePointCount(0, trimmedName.length) <= 64
+    val valid = trimmedName.isNotEmpty() && allowedLength && trimmedName.none(Char::isISOControl) &&
+        StandardCharsets.UTF_8.newEncoder().canEncode(trimmedName)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -171,7 +251,9 @@ private fun ProfileNameDialog(title: String, initialName: String, onDismiss: () 
             OutlinedTextField(
                 name, { if (it.length <= 256) name = it },
                 label = { Text(stringResource(R.string.profile_name)) },
-                supportingText = { Text(stringResource(R.string.profile_name_hint)) },
+                supportingText = {
+                    Text(stringResource(if (controllerName) R.string.profile_controller_name_hint else R.string.profile_name_hint))
+                },
                 isError = name.isNotBlank() && !valid,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -179,7 +261,7 @@ private fun ProfileNameDialog(title: String, initialName: String, onDismiss: () 
         },
         confirmButton = {
             Button(enabled = valid, onClick = { onSave(trimmedName) }) {
-                Text(stringResource(R.string.action_save))
+                Text(stringResource(if (controllerName) R.string.write_preview else R.string.action_save))
             }
         },
         dismissButton = {

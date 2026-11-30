@@ -21,12 +21,19 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import dev.stealthcompanion.configuration.ConfigurationWriteFailure
+import dev.stealthcompanion.configuration.ConfigurationWriteRequest
+import dev.stealthcompanion.configuration.ConfigurationWriteResult
+import dev.stealthcompanion.configuration.ConfigurationStepOutcome
+import dev.stealthcompanion.configuration.ControlCommand
+import dev.stealthcompanion.configuration.ControlReadback
 import dev.stealthcompanion.configuration.ControllerDeviceStatus
 import dev.stealthcompanion.configuration.ControllerStatusCodec
 import dev.stealthcompanion.configuration.ControllerStatusField
 import dev.stealthcompanion.core.protocol.ProtocolOptions
 import dev.stealthcompanion.core.protocol.SocialCodec
 import dev.stealthcompanion.core.protocol.SocialPayload
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +47,10 @@ internal class BleController(val context: Application) {
     private data class Target(val configuration: String, val social: String)
     private data class StatusRead(val field: ControllerStatusField, val characteristic: BluetoothGattCharacteristic)
     private enum class ClientStage { CONNECTING, DISCOVERING, SUBSCRIBING, READY }
+    private class ConfigurationExecution(val request: ConfigurationWriteRequest) {
+        val result = CompletableDeferred<ConfigurationWriteResult>()
+        var machine: SettingsWriteTransaction? = null
+    }
 
     private val bluetooth = context.getSystemService(BluetoothManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -70,7 +81,11 @@ internal class BleController(val context: Application) {
     private var pendingDeviceStatusRead: StatusRead? = null
     private var mtuRequestAttempted = false
     private var mtuSkipCause: BleDiagnosticCause? = null
-    private var awaitingSettingsRead = false
+    private var settingsReadRequested = false
+    private var settingsOnDemand = false
+    private var pendingSettingsWrite: ConfigurationExecution? = null
+    private val settingsIdle = delayedAction()
+    private val settingsWriteTimeout = delayedAction()
     private var longTextEnabled = false
     private var extendedFragmentDelayMs = BlePacingPolicy.DEFAULT_EXTENDED_DELAY_MS
     private var notificationsOnly = false
@@ -90,7 +105,7 @@ internal class BleController(val context: Application) {
                 handler.post {
                     if (client === owner && !mutableState.value.settings.reading) {
                         if (deviceStatusRefreshRequested) beginDeviceStatusReads(owner)
-                        else maybeRequestClientMtu()
+                        else continueSettingsWork()
                     }
                 }
             }
@@ -230,6 +245,63 @@ internal class BleController(val context: Application) {
         if (!enabled) target?.let(::ensureSettingsConnection)
     }
 
+    fun setSettingsOnDemand(enabled: Boolean) {
+        if (Looper.myLooper() === handler.looper) applySettingsOnDemand(enabled)
+        else handler.post { applySettingsOnDemand(enabled) }
+    }
+
+    private fun applySettingsOnDemand(enabled: Boolean) {
+        if (settingsOnDemand == enabled) return
+        settingsOnDemand = enabled
+        mutableState.value = mutableState.value.copy(settingsOnDemand = enabled)
+        diagnose(BleDiagnosticEvent.SETTINGS_ON_DEMAND_CHANGED, if (enabled) 1 else 0)
+        settingsIdle.cancel()
+        if (enabled && !hasSettingsWork()) {
+            closeConfiguration(clearSettings = false, retainCompletedSnapshot = true)
+        } else if (!enabled) {
+            target?.let(::ensureSettingsConnection)
+        }
+    }
+
+    suspend fun applyConfiguration(request: ConfigurationWriteRequest): ConfigurationWriteResult =
+        withContext(Dispatchers.Main.immediate) {
+            val steps = request.steps.toList()
+            val selection = target
+            val failure = when {
+                steps.isEmpty() || steps.size > MAX_SETTINGS_WRITE_STEPS ||
+                    steps.any { it.before.readback != it.after.readback } ||
+                    steps.map { it.after.readback }.distinct().size != steps.size ->
+                    ConfigurationWriteFailure.INVALID_REQUEST
+                selection == null || request.expectedAddress != selection.configuration -> ConfigurationWriteFailure.TARGET_CHANGED
+                notificationsOnly || syntheticOnly -> ConfigurationWriteFailure.DISABLED
+                hasSettingsWork() -> ConfigurationWriteFailure.TRANSPORT_BUSY
+                !validateSession() || settingsDevice(selection) == null -> ConfigurationWriteFailure.LINK_UNAVAILABLE
+                else -> null
+            }
+            if (failure != null || selection == null) {
+                return@withContext ConfigurationWriteResult.skipped(steps, failure ?: ConfigurationWriteFailure.TARGET_CHANGED)
+            }
+            if (settings.hasUnansweredQuery) {
+                // FF01 replies have no transaction ID. An old timed-out query must not confirm a write.
+                closeConfiguration(clearSettings = false, retainCompletedSnapshot = true)
+            }
+            val execution = ConfigurationExecution(request.copy(steps = steps))
+            settingsIdle.cancel()
+            pendingSettingsWrite = execution
+            mutableState.value = mutableState.value.copy(settingsWriteRunning = true)
+            ensureSettingsConnection(selection)
+            continueSettingsWork()
+            try {
+                execution.result.await()
+            } finally {
+                if (pendingSettingsWrite === execution) {
+                    // A cancelled operation may own ATT credit. Never hand that callback to another operation.
+                    closeConfiguration(clearSettings = false)
+                    if (!settingsOnDemand) ensureSettingsConnection(selection)
+                }
+            }
+        }
+
     suspend fun send(
         key: String,
         title: String,
@@ -276,11 +348,12 @@ internal class BleController(val context: Application) {
 
     fun refreshSettings() {
         handler.post {
-            if (notificationsOnly || !validateSession() || !mutableState.value.settingsConnected ||
-                deviceStatusRefreshRequested || pendingDeviceStatusRead != null || mutableState.value.settings.reading
-            ) return@post
-            if (mtuRequestTimeout.isPending) awaitingSettingsRead = true
-            else beginReadOnlyRefresh()
+            val selection = target ?: return@post
+            if (notificationsOnly || hasSettingsWork() || !validateSession() || settingsDevice(selection) == null) return@post
+            settingsIdle.cancel()
+            settingsReadRequested = true
+            ensureSettingsConnection(selection)
+            continueSettingsWork()
         }
     }
 
@@ -326,8 +399,8 @@ internal class BleController(val context: Application) {
     }
 
     private fun ensureSettingsConnection(selection: Target) {
-        if (notificationsOnly || client != null || settingsRetryTask.isPending || target !== selection ||
-            !validateSession()
+        if (notificationsOnly || (settingsOnDemand && !hasSettingsWork()) || client != null ||
+            settingsRetryTask.isPending || target !== selection || !validateSession()
         ) return
         if (selection.configuration == selection.social && social?.isRegistered == false) return
         val device = settingsDevice(selection)
@@ -452,25 +525,30 @@ internal class BleController(val context: Application) {
         )
     }
 
-    private fun closeConfiguration(clearSettings: Boolean) {
+    private fun closeConfiguration(clearSettings: Boolean, retainCompletedSnapshot: Boolean = false) {
         settingsRetryTask.cancel()
         settingsAclFallback.cancel()
+        settingsIdle.cancel()
+        settingsWriteTimeout.cancel()
+        val interrupted = pendingSettingsWrite
+        pendingSettingsWrite = null
         settingsReadyAt = null
         cancelClientTimeout()
         mtuRequestTimeout.cancel()
         clearDeviceStatusReads()
         mtuRequestAttempted = false
         mtuSkipCause = null
-        awaitingSettingsRead = false
+        settingsReadRequested = false
         settingsCharacteristic = null
         val gatt = client
         client = null
         clientStage = null
         mutableState.value = mutableState.value.copy(
             settingsConnected = false, settingsConnecting = false, settingsRetryDelayMs = null, clientMtu = null,
+            settingsWriteRunning = false,
         )
-        settings.onLinkEnded(clearSettings)
-        if (!clearSettings && mutableState.value.settings.deviceStatus != ControllerDeviceStatus()) {
+        settings.onLinkEnded(clearSettings, retainCompletedSnapshot)
+        if (!clearSettings && !retainCompletedSnapshot && mutableState.value.settings.deviceStatus != ControllerDeviceStatus()) {
             settings.updateDeviceStatus(ControllerDeviceStatus())
         }
         if (gatt != null) {
@@ -479,11 +557,26 @@ internal class BleController(val context: Application) {
             if (target?.let { it.configuration == it.social } != true) runCatching { gatt.disconnect() }
             runCatching { gatt.close() }
         }
+        if (interrupted != null) {
+            val machine = interrupted.machine
+            if (machine == null) {
+                reportConfigurationResult(
+                    ConfigurationWriteResult.skipped(interrupted.request.steps, ConfigurationWriteFailure.LINK_UNAVAILABLE),
+                    interrupted,
+                )
+            } else {
+                machine.disconnect(ConfigurationWriteFailure.LINK_INTERRUPTED)
+            }
+        }
     }
 
     private fun retryConfiguration(cause: BleDiagnosticCause, status: Int? = null) {
         val selected = target ?: return
         if (notificationsOnly || settingsRetryTask.isPending) return
+        if (settingsOnDemand) {
+            closeConfiguration(clearSettings = false)
+            return
+        }
         val delay = nextDelay(settingsBackoff, settingsReadyAt)
         closeConfiguration(clearSettings = false)
         if (!validateSession()) return
@@ -530,9 +623,7 @@ internal class BleController(val context: Application) {
 
     private fun maybeRequestClientMtu() {
         val featureEnabled = if (syntheticOnly) protocolOptions.allowFragmentation else longTextEnabled
-        if (notificationsOnly || !featureEnabled || mtuRequestAttempted || mutableState.value.settings.reading ||
-            pendingDeviceStatusRead != null || deviceStatusRefreshRequested
-        ) return
+        if (notificationsOnly || settingsOnDemand || !featureEnabled || mtuRequestAttempted || hasSettingsWork()) return
         val current = client ?: return
         val selection = target ?: return
         val sameApprovedPeer = selection.configuration == selection.social && isApproved(current.device, selection.social)
@@ -572,13 +663,96 @@ internal class BleController(val context: Application) {
 
     private fun finishMtuRequest() {
         mtuRequestTimeout.cancel()
-        if (awaitingSettingsRead) {
-            awaitingSettingsRead = false
-            beginReadOnlyRefresh()
+        continueSettingsWork()
+    }
+
+    private fun hasSettingsWork(): Boolean = settingsReadRequested || pendingSettingsWrite != null ||
+        deviceStatusRefreshRequested || pendingDeviceStatusRead != null || mutableState.value.settings.reading
+
+    private fun continueSettingsWork() {
+        val gatt = client ?: return
+        if (clientStage != ClientStage.READY || mtuRequestTimeout.isPending ||
+            deviceStatusRefreshRequested || pendingDeviceStatusRead != null || mutableState.value.settings.reading
+        ) return
+        val write = pendingSettingsWrite
+        when {
+            write != null -> if (write.machine == null) startConfiguration(gatt, write) else Unit
+            settingsReadRequested -> beginReadOnlyRefresh()
+            settingsOnDemand -> settingsIdle.replace(SETTINGS_IDLE_TIMEOUT_MS) {
+                if (client === gatt && settingsOnDemand && !hasSettingsWork()) {
+                    diagnose(BleDiagnosticEvent.SETTINGS_ON_DEMAND_IDLE, null)
+                    closeConfiguration(clearSettings = false, retainCompletedSnapshot = true)
+                }
+            }
+            else -> maybeRequestClientMtu()
+        }
+    }
+
+    private fun startConfiguration(gatt: BluetoothGatt, execution: ConfigurationExecution) {
+        val characteristic = settingsCharacteristic ?: return
+        diagnose(BleDiagnosticEvent.SETTINGS_WRITE_STARTED, execution.request.steps.size)
+        val transaction = SettingsWriteTransaction(
+            steps = execution.request.steps,
+            send = { operation ->
+                if (pendingSettingsWrite !== execution || target?.configuration != execution.request.expectedAddress ||
+                    syntheticOnly || !isApproved(gatt.device, execution.request.expectedAddress)
+                ) false
+                else when (operation) {
+                    is SettingsWriteTransaction.Operation.Query ->
+                        writeSettings(gatt, characteristic, configuredReadbackQuery(operation.target).bytes())
+                    is SettingsWriteTransaction.Operation.Change ->
+                        writeSettings(gatt, characteristic, operation.command.bytes(), acknowledgedWriteRequired = true)
+                }
+            },
+            queued = {
+                settingsWriteTimeout.replace(SETTINGS_WRITE_TIMEOUT_MS) {
+                    if (client === gatt && pendingSettingsWrite === execution) execution.machine?.timeout()
+                }
+            },
+            verifiedRead = settings::publishControlValue,
+            finished = { result, resetLink ->
+                if (pendingSettingsWrite === execution) {
+                    pendingSettingsWrite = null
+                    settingsWriteTimeout.cancel()
+                    mutableState.value = mutableState.value.copy(settingsWriteRunning = false)
+                    if (resetLink) retryConfiguration(BleDiagnosticCause.CALLBACK_TIMEOUT)
+                    else continueSettingsWork()
+                }
+                reportConfigurationResult(result, execution)
+            },
+        )
+        execution.machine = transaction
+        transaction.start()
+    }
+
+    private fun reportConfigurationResult(result: ConfigurationWriteResult, execution: ConfigurationExecution) {
+        result.steps.forEach {
+            if (it.outcome == ConfigurationStepOutcome.UNCERTAIN && it.observed == null) {
+                settings.invalidateControlValue(it.step.after.readback)
+            }
+            diagnose(BleDiagnosticEvent.SETTINGS_WRITE_OUTCOME, it.outcome.ordinal)
+        }
+        execution.result.complete(result)
+    }
+
+    private fun configuredReadbackQuery(target: ControlReadback): SettingsQuery = when (target) {
+        ControlReadback.ActiveSlot -> SettingsQuery(SettingsQueryType.ACTIVE_SLOT)
+        ControlReadback.ChargeLed -> SettingsQuery(SettingsQueryType.CHARGE_LED)
+        is ControlReadback.ProfileName -> SettingsQuery(SettingsQueryType.PROFILE_NAME, target.slot - 1)
+    }
+
+    private fun decodedControlReadback(target: ControlReadback, frame: ByteArray): ControlCommand? {
+        val fresh = ReadOnlySettingsCodec.decode(configuredReadbackQuery(target), frame, ReadOnlySettings()) ?: return null
+        return when (target) {
+            ControlReadback.ActiveSlot -> fresh.activeSlot?.let { ControlCommand.SelectSlot(it) }
+            ControlReadback.ChargeLed -> fresh.chargeLedBrightness?.let { ControlCommand.SetChargeLed(it) }
+            is ControlReadback.ProfileName -> fresh.profiles[target.slot]?.takeIf { ControlCommand.isValidProfileName(it) }
+                ?.let { name -> ControlCommand.RenameSlot(target.slot, name) }
         }
     }
 
     private fun beginReadOnlyRefresh() {
+        settingsReadRequested = false
         deviceStatusRefreshRequested = true
         settings.refresh()
     }
@@ -600,7 +774,7 @@ internal class BleController(val context: Application) {
         while (client === gatt && clientStage == ClientStage.READY) {
             val read = deviceStatusReads.removeFirstOrNull()
             if (read == null) {
-                maybeRequestClientMtu()
+                continueSettingsWork()
                 return
             }
             pendingDeviceStatusRead = read
@@ -670,9 +844,19 @@ internal class BleController(val context: Application) {
         }
     }.getOrDefault(false)
 
-    private fun writeSettings(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
-        if (notificationsOnly || client !== gatt || !validateSession()) return false
-        val writeType = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
+    private fun writeSettings(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        bytes: ByteArray,
+        acknowledgedWriteRequired: Boolean = false,
+    ): Boolean {
+        val selected = target ?: return false
+        if (notificationsOnly || client !== gatt || clientStage != ClientStage.READY ||
+            !validateSession() || !isApproved(gatt.device, selected.configuration)
+        ) return false
+        val acknowledgedWrite = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+        if (acknowledgedWriteRequired && !acknowledgedWrite) return false
+        val writeType = if (acknowledgedWrite) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -748,7 +932,7 @@ internal class BleController(val context: Application) {
                     settings.onLinkReady { bytes -> writeSettings(gatt, characteristic, bytes) }
                     mutableState.value = mutableState.value.copy(settingsConnected = true, settingsConnecting = false)
                     diagnose(BleDiagnosticEvent.SETTINGS_CHANNEL_READY, null)
-                    maybeRequestClientMtu()
+                    continueSettingsWork()
                 } else {
                     settingsChannelMissing(BleDiagnosticCause.CALLBACK_FAILURE, status)
                 }
@@ -789,7 +973,11 @@ internal class BleController(val context: Application) {
             clientDispatch(gatt) {
                 if (clientStage == ClientStage.READY && characteristic.service?.uuid == ReadOnlyGattSettings.SERVICE_UUID &&
                     characteristic.uuid == ReadOnlyGattSettings.CHARACTERISTIC_UUID
-                ) settings.onWrite(status)
+                ) {
+                    val transaction = pendingSettingsWrite?.machine
+                    if (transaction == null) settings.onWrite(status)
+                    else transaction.onCredit(status == BluetoothGatt.GATT_SUCCESS)
+                }
             }
 
         override fun onCharacteristicChanged(
@@ -815,7 +1003,13 @@ internal class BleController(val context: Application) {
         clientDispatch(gatt) {
             if (clientStage == ClientStage.READY && characteristic.service?.uuid == ReadOnlyGattSettings.SERVICE_UUID &&
                 characteristic.uuid == ReadOnlyGattSettings.CHARACTERISTIC_UUID
-            ) settings.onData(value)
+            ) {
+                val transaction = pendingSettingsWrite?.machine
+                if (transaction == null) settings.onData(value)
+                else transaction.queryTarget?.let { target ->
+                    decodedControlReadback(target, value)?.let(transaction::onRead)
+                }
+            }
         }
 
     private fun clientDispatch(gatt: BluetoothGatt, callback: () -> Unit) {
@@ -976,6 +1170,9 @@ internal class BleController(val context: Application) {
         val SETTING_DEVICE_ROLES = setOf(BleDeviceRole.CONFIGURATION, BleDeviceRole.BOTH)
         const val CLIENT_TIMEOUT_MS = 12_000L
         const val STATUS_READ_TIMEOUT_MS = 4_000L
+        const val SETTINGS_IDLE_TIMEOUT_MS = 2_000L
+        const val SETTINGS_WRITE_TIMEOUT_MS = 2_500L
+        const val MAX_SETTINGS_WRITE_STEPS = 12
         const val MTU_TIMEOUT_MS = 4_000L
         const val ACL_CALLBACK_GRACE_MS = 400L
         const val DIAGNOSTIC_LIMIT = 1024

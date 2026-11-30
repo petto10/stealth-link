@@ -1,6 +1,6 @@
 # Protocollo Bluetooth di Stealth Link
 
-Questa specifica descrive il comportamento di `0.3.0-alpha`. I formati Social vengono verificati con vettori e un simulatore Kotlin. Il log fisico della 0.2.1 conferma il trasporto di campioni ASCII da 128 e 255 byte. Foto e resoconto collocano la soglia visibile intorno a 120 caratteri ASCII sul controller provato. [Risultati dei test](risultati-test.md) · [Prove sul controller](prove-telefono.md#confronto-ab-a-mtu-23)
+Questa specifica descrive il comportamento di `0.4.0-alpha`. I formati Social vengono verificati con vettori e un simulatore Kotlin. Il log fisico della 0.2.1 conferma il trasporto di campioni ASCII da 128 e 255 byte. Foto e resoconto collocano la soglia visibile intorno a 120 caratteri ASCII sul controller provato. [Risultati dei test](risultati-test.md) · [Prove sul controller](prove-telefono.md#confronto-ab-a-mtu-23)
 
 ## Ruoli GATT
 
@@ -75,9 +75,9 @@ L’utente riferisce di aver letto tutto il campione da 32 byte, più righe e sc
 
 Il codec espone anche un’opzione per UID con 32 bit variabili. L’APK usa gli UID legacy sia in modalità compatta sia estesa. Il simulatore è un client di test che emette richieste e ricompone le risposte, con MTU ATT selezionabile tra 23, 64 e 185. Le prove del simulatore verificano il contratto implementato e lasciano la resa sul Command Display alla prova fisica. [Codec e sessione](../core/src/main/kotlin/dev/stealthcompanion/core/protocol) · [Risultati dei test](risultati-test.md)
 
-## Impostazioni in sola lettura
+## Impostazioni del controller
 
-Con **Connessione solo notifiche**, Stealth Link usa il server GATT Social e salta l’apertura del client delle impostazioni. Le letture e la richiesta MTU dal client sono disponibili nella normale connessione con canale impostazioni. Le disconnessioni del client e il distacco del peer vengono registrati come eventi distinti. Il log descrive le transizioni GATT e i relativi stati Android. Per identificare un evento di alimentazione serve osservare il controller. [Prova di isolamento](prove-telefono.md#separa-social-dalle-disconnessioni)
+Con **Connessione solo notifiche**, Stealth Link usa il server GATT Social e salta l’apertura del client delle impostazioni. Le letture e le scritture sperimentali usano il client delle impostazioni. Con **Impostazioni su richiesta** il client si attiva quando serve. La sessione Social ha il proprio server e le proprie sottoscrizioni. Le disconnessioni del client e il distacco del peer vengono registrati come eventi distinti. Il log descrive le transizioni GATT e i relativi stati Android. Per identificare un evento di alimentazione serve osservare il controller. [Prova di isolamento](prove-telefono.md#separa-social-dalle-disconnessioni)
 
 **Ripristina collegamento** ricrea il server Social con il peer approvato e conserva l’associazione Bluetooth. Il client delle impostazioni già connesso resta attivo. L’app attende le nuove sottoscrizioni GATT prima di riprendere Social. Una richiesta di collegamento dal server è possibile quando il collegamento Social può essere gestito separatamente.
 
@@ -91,6 +91,24 @@ Il client si sottoscrive alla caratteristica `0000FF01-0000-1000-8000-00805F9B34
 | Gestione energia facoltativa | `C2 00 00 00 00 C2` | Prefisso `C2 00`, 10 byte. Modalità a offset 2, timeout display a 3, luminosità display a 4 e timeout sospensione a 6. |
 | LED di carica facoltativo | `C4 00 00 00 00 C4` | Prefisso `C4 00`, 6 byte. Valore luminosità LED di carica a offset 2. |
 
-La companion mostra gli slot numerati da 1 a 10 e verifica gli indici trasmessi come valori da 0 a 9. La lettura convalida il prefisso, la lunghezza e quando previsto lo slot atteso. Le proprietà `D1 06` forniscono i valori di base. Quando valide, le risposte `C2` e `C4` aggiornano i campi corrispondenti. Per `C2` la modalità è accettata da 0 a 3 e la luminosità display da 0 a 10. Per `C4` la luminosità di carica è accettata da 0 a 10. Il significato di eventuali byte aggiuntivi e di un checksum nelle risposte resta da confermare con catture reali. L’APK include come richieste proprietarie solo le interrogazioni elencate. [Codec di lettura](../app/src/main/java/dev/stealthcompanion/ble/ReadOnlySettingsCodec.kt) · [Architettura](architettura.md)
+La companion mostra gli slot numerati da 1 a 10 e verifica gli indici trasmessi come valori da 0 a 9. La lettura convalida il prefisso, la lunghezza e quando previsto lo slot atteso. Le proprietà `D1 06` forniscono i valori di base. Quando valide, le risposte `C2` e `C4` aggiornano i campi corrispondenti. Per `C2` la modalità è accettata da 0 a 3 e la luminosità display da 0 a 10. Per `C4` la luminosità di carica è accettata da 0 a 10. Il significato di eventuali byte aggiuntivi e di un checksum nelle risposte resta da confermare con catture reali. Le interrogazioni elencate costituiscono il percorso di lettura proprietario. [Codec di lettura](../app/src/main/java/dev/stealthcompanion/ble/ReadOnlySettingsCodec.kt) · [Architettura](architettura.md)
 
 Il client può anche leggere le caratteristiche GATT standard esposte dal controller. Il Device Information Service `180A` può fornire revisione firmware `2A26`, hardware `2A27` e software `2A28`. Il Battery Service `180F` può fornire il livello di carica `2A19` come percentuale. La disponibilità di questi dati sullo Stealth Ultra dipende dal firmware e resta da verificare fisicamente. [Device Information Service](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/DIS_v1.2/out/en/index-en.html) · [Battery Service](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html)
+
+### Scritture sperimentali verificabili
+
+Il client accetta esclusivamente i tre comandi tipizzati nella tabella. Gli slot dell’app vanno da 1 a 10, il byte `s` usa indici da 0 a 9. Il checksum è la somma dei byte precedenti modulo 256. La UI presenta un’anteprima di valori precedenti e richiesti. La conferma è esplicita per l’intero gruppo di modifiche. Il client rilegge i valori precedenti, poi invia una modifica alla volta e verifica il risultato con l’interrogazione corrispondente. La rinomina controlla lo slot attivo prima della scrittura.
+
+| Modifica | Richiesta su `FF01` | Rilettura e condizione |
+|---|---|---|
+| Selezione slot | `11 AA s 00 00 checksum`, 6 byte | `11 BB` deve restituire lo slot richiesto. |
+| Rinomina slot attivo | `E1 s nome[16] checksum`, 19 byte | `11 BB` conferma prima lo slot attivo, `D1 09` legge il nome dello stesso slot prima e dopo. Il campo usa UTF‑8 fino a 15 byte, con terminatore NUL e riempimento a zero. |
+| LED base di ricarica | `C3 livello 00 00 00 checksum`, 6 byte | `C4` legge il livello originale e verifica il nuovo valore, da 0 a 10. |
+
+Il callback GATT descrive l’esito dell’operazione Bluetooth. La modifica è verificata nella sessione solo quando la nuova lettura restituisce il valore richiesto. Una differenza rilevata prima dell’invio ferma la sequenza. Un errore dopo l’invio può lasciare un esito incerto o parziale, per cui occorre leggere nuovamente il controller. Il ripristino degli stati precedenti disponibili ripete anteprima, conferma e verifica. Il risultato corrente e la persistenza dopo riavvio sono misure separate. [API Android BluetoothGattCallback](https://developer.android.com/reference/android/bluetooth/BluetoothGattCallback)
+
+### Evidenza per le funzioni successive
+
+Nel client originale compaiono anche costruzione del salvataggio generale `11 5A` e modifica composta `C1` per i modi energetici. Per il modo personalizzato il flusso originale usa anche un comando per la luminosità RGB. L’effetto combinato e la persistenza richiedono un’osservazione sul controller. I formati `62` e `B2` compaiono nei costruttori del client analizzato, senza flusso corrispondente di richiesta e lettura verificato. L’identificazione di un frame da inviare da sola non stabilisce un protocollo di rilettura o ripristino. La 0.4 usa i campi relativi a tasti, analogici, grilletti, audio, vibrazione e RGB nei profili locali. [Matrice Control Center 2](matrice-control-center-2.md) · [Guida alle prove](prove-telefono.md#5-configurazione-e-profili)
+
+L’analisi ha inoltre individuato costruzioni per D-pad, modalità `T`, assegnazione del cursore e colore dell’avviso Social. Queste voci richiedono conferma di utilizzo sullo Stealth Ultra e una lettura correlata. Nelle prove Social, ANCS offre al ricevitore metadati come la categoria, l’identificatore e il nome della sorgente. Il flag `Important` è un suggerimento di presentazione. Apertura, risveglio, icone e vibrazione richiedono osservazione sul display o sul controller. [Specifica ANCS](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleNotificationCenterServiceSpecification/Specification/Specification.html)

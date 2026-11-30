@@ -1,6 +1,6 @@
 # Prove su Android e Turtle Beach Stealth Ultra
 
-Questa guida copre la versione 0.3.0-alpha di Stealth Link. Il simulatore verifica gli scambi applicativi. Le prove sul controller misurano il collegamento Bluetooth, la compatibilità con il firmware installato e la resa sul Command Display.
+Questa guida copre la versione 0.4.0-alpha di Stealth Link. Il simulatore verifica gli scambi applicativi. Le prove sul controller misurano il collegamento Bluetooth, la compatibilità con il firmware installato e la resa sul Command Display.
 
 ## 1. Installa e prova il simulatore
 
@@ -48,7 +48,7 @@ L’utente riferisce di aver letto tutto il campione da 32 byte e di aver verifi
 
 Il confronto tra 64 byte su più righe e 128/255 ASCII cambiava sia lunghezza sia intervallo. Per misurare l’effetto dei ritorni a capo, ripeti le prove isolate più sotto. I 110 byte iniziali per pagina lasciano margine rispetto alla soglia ASCII osservata.
 
-Ripeti il confronto su `0.3.0-alpha` con lo stesso telefono, controller, voci Bluetooth approvate e stato di gioco. Nella prova documentata il PC era spento secondo il resoconto dell’utente. Registra modello e firmware, evitando di trascrivere gli indirizzi dei dispositivi.
+Ripeti il confronto su `0.4.0-alpha` con lo stesso telefono, controller, voci Bluetooth approvate e stato di gioco. Nella prova documentata il PC era spento secondo il resoconto dell’utente. Registra modello e firmware, evitando di trascrivere gli indirizzi dei dispositivi.
 
 1. Mantieni il collegamento Social protetto. Attendi **Social connesso** e annota l’MTU Social. Se l’app lo indica come valore ATT iniziale, 23 è il valore usato per preparare i frame e manca un aggiornamento dal callback del server. Mantieni fissi timeout, luminosità e stato del display nel corso del confronto.
 2. In **Altro → Laboratorio → Esperimenti sul firmware**, attiva **Abilita le prove sperimentali** e apri **Scorrimento** per riprovare il campione della 0.2.0. Lascia disabilitato il collegamento legacy per soli campioni sintetici.
@@ -105,6 +105,8 @@ Usa messaggi di prova, nomi inventati e account o conversazioni che puoi control
 | Deduplicazione e ordine | Invia tre notifiche con chiavi distinte. Aggiornane rapidamente una con lo stesso identificatore e lo stesso testo. Ripeti cambiando il testo. | Le chiavi distinte mantengono l’ordine in coda. Aggiornamenti identici sono scartati e aggiornamenti ravvicinati della stessa notifica sono accorpati. La resa di un aggiornamento già sul display si verifica nel Laboratorio. |
 | Notifica silenziosa | Ripeti un avviso silenzioso prima e dopo aver abilitato **Includi avvisi silenziosi**. | L’evento viene inoltrato se Android lo consegna e la regola lo consente. |
 | UI chiusa | Torna alla Home del telefono con la sessione attiva. Fai pubblicare un nuovo evento e poi riapri Stealth Link. | Il servizio può inoltrare l’evento anche mentre l’interfaccia è chiusa. |
+| PC in gioco | Collega lo Stealth Ultra al PC come d’abitudine, avvia il gioco e ricevi avvisi sintetici e ordinari dal telefono. | Misura la continuità Social, la resa sul display e la riconnessione dopo una sospensione. |
+| Risparmio Android | Ripeti gli stessi invii senza cambiare controller, prima e dopo l’attivazione del risparmio energetico Android. | Confronta ritardi, interruzioni e comportamento a schermo bloccato. Rileva le differenze per modello Android. |
 | Telefono bloccato | Con riservatezza attiva, blocca il telefono e genera un evento consentito. Poi sblocca il telefono, cambia il testo e ripeti. | A telefono bloccato viene usato un avviso generico. Il nuovo evento dopo lo sblocco mostra i campi previsti dalle regole. |
 | Sospensione del controller | Lascia che il controller entri in sospensione con il telefono bloccato. Risveglialo, attendi **Social connesso** e invia un nuovo campione. Ripeti una volta con il testo esteso. | Confronta tempi di riconnessione, nuovo MTU Social e gli eventuali timeout. Controlla il primo campione inviato dopo la riconnessione. |
 | Perdita del collegamento | Spegni e riaccendi il Bluetooth o sposta il controller fuori portata. Invia due notifiche sintetiche in momenti distinti, prima e dopo il ritorno in portata. | Il dispositivo torna disponibile quando Android consente la riconnessione. Gli avvisi scaduti o con esito di consegna ambiguo non sono ripubblicati automaticamente. |
@@ -131,13 +133,28 @@ In **Altro → Laboratorio → Esperimenti sul firmware**, abilita le prove, man
 
 Per ciascun giro registra versione del firmware, telefono, modalità di collegamento al gioco, stato del display, tipo di prova, esito, tempo indicativo e ultima sezione visibile. Un video con campioni sintetici aiuta a separare in modo ripetibile la consegna dal comportamento del display.
 
-## 5. Impostazioni e profili locali
+## 5. Configurazione e profili
 
-1. Da **Altro → Configurazione → Leggi impostazioni del controller**, acquisisci slot attivo, nomi degli slot e proprietà di sistema esposte dalla lettura. I nomi degli slot compaiono in **Profili**. Confronta i valori con le informazioni sul controller o con una lettura dell’app ufficiale in una sessione separata. Registra valori mancanti e disconnessioni.
-2. Sul GATT delle impostazioni, la lettura applicativa passa tramite scritture ATT di interrogazione sulla caratteristica `FF01` del servizio `FF00`, seguite da notifiche di risposta. Le richieste sono `11 BB` per lo slot attivo, `D1 09` per il nome di uno slot e `D1 06` per le proprietà di sistema, seguite dalle letture facoltative `C2` per la gestione energia e `C4` per il LED di carica. Batteria e revisioni appaiono quando le caratteristiche GATT standard sono esposte e leggibili. In una traccia controlla il CCC che abilita le risposte. [Protocollo di lettura](protocollo-bluetooth.md#impostazioni-in-sola-lettura)
-3. Apri **Profili**, crea un profilo di prova, rinominalo e selezionalo. Verifica che la selezione locale sia visibile accanto agli slot del controller. Usa **Esporta backup**, poi rimuovi il profilo locale e usa **Importa** per verificare il recupero. Il backup contiene i profili locali e la selezione rimane una scelta su questo telefono. Gli slot del controller vengono letti separatamente.
+### Leggi e conserva il punto di partenza
 
-Gestione del firmware, ripristino di fabbrica e modifica delle impostazioni sul controller sono fuori dal perimetro della prova. Per ripetere il confronto usa i firmware già installati sui dispositivi disponibili.
+1. Collega il controller dalla **Home** e apri **Altro → Configurazione → Leggi impostazioni del controller**. Acquisisci slot attivo, nomi dei dieci slot e valori di sistema. Confrontali con le schermate del controller. I nomi degli slot compaiono in **Profili**. Registra firmware, valori assenti e letture parziali.
+2. Controlla batteria, revisioni e valori facoltativi di energia e illuminazione della base. Questi campi compaiono quando le caratteristiche standard o le risposte previste sono leggibili. Il protocollo descrive anche perché alcuni gruppi possono essere modificati solo in un profilo locale. [Protocollo delle impostazioni](protocollo-bluetooth.md#impostazioni-del-controller) · [Matrice Control Center 2](matrice-control-center-2.md)
+3. In **Profili**, salva un backup dei valori letti e confrontalo con la configurazione corrente. Controlla che la vista distingua valori uguali, diversi, solo locali o solo sul controller. Una lettura parziale produce un backup parziale. Un valore assente va lasciato come non disponibile.
+4. Crea un profilo locale, duplicalo, rinominalo e modifica alcuni valori nella copia. Scegli la copia come profilo locale e controlla separatamente lo slot attivo del controller. Esporta il backup, poi importalo per verificare che mantenga i valori locali. Importazione, modifica e scelta locale agiscono sul telefono.
+
+### Prova una modifica sperimentale alla volta
+
+Usa il controller acceso, una carica sufficiente e un collegamento stabile. Parti con l’app ufficiale chiusa e con un backup leggibile. Nelle sezioni **Configurazione** o **Profili** apri l’anteprima di una modifica disponibile. Controlla valore corrente, valore richiesto e campo interessato, quindi conferma. La UI segnala separatamente l’invio GATT e l’esito della rilettura.
+
+| Prova | Misura sul controller |
+|---|---|
+| Selezione slot | Annota lo slot attivo. Seleziona uno slot noto, controlla la rilettura e il numero visibile sul controller. Ripristina esplicitamente lo slot iniziale. |
+| Rinomina slot attivo | Usa un nome temporaneo entro 15 byte UTF‑8. Controlla il nome esatto dopo rilettura e sul Command Display. Ripristina il nome precedente. |
+| LED base di ricarica | Annota il valore letto, varia di un passo nel range da 0 a 10 e confronta il valore riletto con l’aspetto della base. Ripristina il valore iniziale. |
+| Rilettura incompleta | Dopo un’interruzione attendi il ripristino del collegamento e leggi di nuovo. Confronta ogni campo con il punto di partenza prima di decidere un nuovo tentativo o un ripristino. |
+| Persistenza | Dopo un esito verificato nella sessione, esegui un riavvio normale del controller in un giro dedicato. Registra se il valore persiste. La rilettura nella sessione descrive lo stato corrente. |
+
+Il trasferimento di un profilo usa solo i campi riconosciuti nell’anteprima. Prova una modifica alla volta prima di confermare più campi. Un esito parziale richiede una nuova lettura, anche quando alcune conferme di trasporto sono positive. Il ripristino richiede una nuova conferma e i valori precedenti disponibili. Impostazioni firmware e ripristino generale restano fuori dal percorso. [API Android BluetoothGattCallback](https://developer.android.com/reference/android/bluetooth/BluetoothGattCallback)
 
 ## 6. Esporta un esito riproducibile
 
