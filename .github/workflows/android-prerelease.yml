@@ -52,7 +52,7 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
 
       - name: Verify code and build unsigned release
-        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
+        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
 
       - name: Verify package and version and sign APK
         env:
@@ -78,13 +78,14 @@ jobs:
       - name: Prepare release files
         run: |
           cp docs/prove-telefono.md release-assets/guida-prove-telefono.md
+          cp CHANGELOG.md release-assets/CHANGELOG.md
           if [[ -f "docs/releases/$RELEASE_TAG.md" ]]; then
             cp "docs/releases/$RELEASE_TAG.md" release-assets/release-notes.md
           else
             printf '# Stealth Link %s\n\nPrerelease Android. Consulta la guida allegata per le prove sul controller.\n' "$RELEASE_TAG" > release-assets/release-notes.md
           fi
           cd release-assets
-          sha256sum "stealth-link-${RELEASE_TAG#v}.apk" guida-prove-telefono.md > SHA256SUMS.txt
+          sha256sum "stealth-link-${RELEASE_TAG#v}.apk" guida-prove-telefono.md CHANGELOG.md > SHA256SUMS.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -113,6 +114,6 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS.txt
           gh release create "$RELEASE_TAG" \
-            "stealth-link-${RELEASE_TAG#v}.apk" SHA256SUMS.txt guida-prove-telefono.md \
+            "stealth-link-${RELEASE_TAG#v}.apk" SHA256SUMS.txt guida-prove-telefono.md CHANGELOG.md \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "Stealth Link $RELEASE_TAG" --notes-file release-notes.md

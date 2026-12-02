@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stealthcompanion.R
 import dev.stealthcompanion.configuration.ConfigurationStepOutcome
+import dev.stealthcompanion.profiles.ProfileTransferBlockReason
 
 @Composable
 internal fun WritePreviewDialog(preview: WritePreviewUi, onAction: (UiAction) -> Unit) {
@@ -29,7 +30,8 @@ internal fun WritePreviewDialog(preview: WritePreviewUi, onAction: (UiAction) ->
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BodyNote(R.string.write_review_note)
+                BodyNote(if (preview.nonce != null) R.string.write_review_note else R.string.transfer_no_writes)
+                if (preview.nonce != null) BodyNote(R.string.transfer_experimental)
                 preview.changes.forEach { change ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(change.label(), style = MaterialTheme.typography.titleSmall)
@@ -37,20 +39,42 @@ internal fun WritePreviewDialog(preview: WritePreviewUi, onAction: (UiAction) ->
                         BodyNote(stringResource(R.string.write_after, previewValue(change.after)))
                     }
                 }
+                if (preview.blocked.isNotEmpty() || preview.localOnly.isNotEmpty()) {
+                    SectionTitle(R.string.transfer_omitted)
+                    preview.blocked.forEach { block ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(block.field.label(block.slot), style = MaterialTheme.typography.titleSmall)
+                            BodyNote(block.reason.label())
+                        }
+                    }
+                    if (preview.localOnly.isNotEmpty()) {
+                        BodyNote(stringResource(R.string.transfer_local_groups, preview.localOnly.joinToStringForDisplay()))
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(
-                enabled = preview.changes.isNotEmpty(),
-                onClick = { onAction(UiAction.ConfirmWrite(preview.nonce)) },
-            ) { Text(stringResource(R.string.write_confirm)) }
+            if (preview.nonce != null) {
+                Button(onClick = { onAction(UiAction.ConfirmWrite(preview.nonce)) }) {
+                    Text(stringResource(R.string.write_confirm))
+                }
+            }
         },
         dismissButton = {
             TextButton(onClick = { onAction(UiAction.CancelWrite) }) {
-                Text(stringResource(R.string.action_cancel))
+                Text(stringResource(if (preview.nonce != null) R.string.action_cancel else R.string.action_close))
             }
         },
     )
+}
+
+@StringRes
+private fun ProfileTransferBlockReason.label(): Int = when (this) {
+    ProfileTransferBlockReason.READBACK_MISSING -> R.string.transfer_missing_baseline
+    ProfileTransferBlockReason.VALUE_NOT_REPRESENTABLE -> R.string.transfer_value_unsupported
+    ProfileTransferBlockReason.BASELINE_NOT_RESTORABLE -> R.string.transfer_baseline_unrestorable
+    ProfileTransferBlockReason.SLOT_NOT_ACTIVE -> R.string.transfer_slot_inactive
+    ProfileTransferBlockReason.LOCAL_ONLY -> R.string.transfer_local_only
 }
 
 @Composable

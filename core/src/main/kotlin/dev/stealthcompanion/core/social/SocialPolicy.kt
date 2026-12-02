@@ -132,7 +132,10 @@ object SocialPolicy {
         val includeSenderHint = format == SocialFormat.EXTENDED && !locked
         if (messages.isNotEmpty()) {
             val entries = conversationEntries(messages)
-            val update = ConversationUpdate(entries, conversation, title ?: sender, app, format, privateText, includeSenderHint)
+            val safeFallback = (title ?: sender)?.takeIf {
+                messages.size == input.messages.size && matchesRule(sender, input.contactId, rule.allowedContacts, rule.blockedContacts)
+            }
+            val update = ConversationUpdate(entries, conversation, safeFallback, app, format, privateText, includeSenderHint)
             return SocialMessage(input.key, "", "", input.packageName, update).renderConversation(entries)
         }
 

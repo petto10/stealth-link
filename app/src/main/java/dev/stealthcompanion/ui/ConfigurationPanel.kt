@@ -109,40 +109,40 @@ private fun ConfigurationAreaPanel(
         TextButton(onClick = back) { Text(stringResource(R.string.configuration_back)) }
         when (area) {
             ConfigurationArea.BUTTONS -> Panel {
-                ExperimentalFeature(R.string.configuration_mapping)
-                ExperimentalFeature(R.string.field_pro_aim)
+                LocalFeature(R.string.configuration_mapping)
+                LocalFeature(R.string.field_pro_aim)
             }
             ConfigurationArea.ANALOG -> Panel {
-                ExperimentalFeature(R.string.field_left_response)
-                ExperimentalFeature(R.string.field_right_response)
-                ExperimentalFeature(R.string.field_left_stick_deadzone)
-                ExperimentalFeature(R.string.field_right_stick_deadzone)
-                ExperimentalFeature(R.string.field_left_trigger_deadzone)
-                ExperimentalFeature(R.string.field_right_trigger_deadzone)
+                LocalFeature(R.string.field_left_response)
+                LocalFeature(R.string.field_right_response)
+                LocalFeature(R.string.field_left_stick_deadzone)
+                LocalFeature(R.string.field_right_stick_deadzone)
+                LocalFeature(R.string.field_left_trigger_deadzone)
+                LocalFeature(R.string.field_right_trigger_deadzone)
                 ConfigurationValue(R.string.field_controller_calibration, stringResource(R.string.feature_unsupported))
             }
             ConfigurationArea.RGB -> Panel {
                 SectionTitle(R.string.feature_readable)
                 ConfigurationValue(R.string.configuration_led_brightness, configuration.ledBrightness?.toString())
                 HorizontalDivider()
-                ExperimentalFeature(R.string.field_rgb_colors)
-                ExperimentalFeature(R.string.field_rgb_effect)
-                ExperimentalFeature(R.string.field_rgb_speed)
-                ExperimentalFeature(R.string.field_rgb_brightness)
+                LocalFeature(R.string.field_rgb_colors)
+                LocalFeature(R.string.field_rgb_effect)
+                LocalFeature(R.string.field_rgb_speed)
+                LocalFeature(R.string.field_rgb_brightness)
             }
             ConfigurationArea.AUDIO -> Panel {
-                ExperimentalFeature(R.string.field_audio_preset)
-                ExperimentalFeature(R.string.field_game_volume)
-                ExperimentalFeature(R.string.field_chat_mix)
-                ExperimentalFeature(R.string.field_mic_monitor)
-                ExperimentalFeature(R.string.field_mic_mute)
+                LocalFeature(R.string.field_audio_preset)
+                LocalFeature(R.string.field_game_volume)
+                LocalFeature(R.string.field_chat_mix)
+                LocalFeature(R.string.field_mic_monitor)
+                LocalFeature(R.string.field_mic_mute)
                 ConfigurationValue(R.string.field_mic_gain, stringResource(R.string.feature_unsupported))
             }
             ConfigurationArea.VIBRATION -> Panel {
-                ExperimentalFeature(R.string.field_left_grip_motor)
-                ExperimentalFeature(R.string.field_right_grip_motor)
-                ExperimentalFeature(R.string.field_left_trigger_motor)
-                ExperimentalFeature(R.string.field_right_trigger_motor)
+                LocalFeature(R.string.field_left_grip_motor)
+                LocalFeature(R.string.field_right_grip_motor)
+                LocalFeature(R.string.field_left_trigger_motor)
+                LocalFeature(R.string.field_right_trigger_motor)
             }
             ConfigurationArea.POWER -> {
                 Panel {
@@ -167,17 +167,14 @@ private fun ConfigurationAreaPanel(
                     }
                 }
                 Panel {
-                    SectionTitle(R.string.feature_experimental)
-                    BodyNote(R.string.configuration_other_note)
-                    ExperimentalFeature(R.string.configuration_edit_power)
-                    ExperimentalFeature(R.string.configuration_edit_display)
+                    SectionTitle(R.string.transfer_config_locally)
+                    LocalFeature(R.string.configuration_edit_power)
+                    LocalFeature(R.string.configuration_edit_display)
                 }
                 WriteResultPanel(state.writeOutcome, onAction)
             }
         }
-        if (area != ConfigurationArea.POWER) {
-            BodyNote(R.string.configuration_lab_state_note)
-        }
+        BodyNote(R.string.transfer_config_locally_note)
     }
     val charge = configuration.chargeLedBrightness
     if (chargeDialog && charge != null) {
@@ -213,8 +210,8 @@ private fun ChargeLevelDialog(current: Int, onDismiss: () -> Unit, preview: (Int
 }
 
 @Composable
-private fun ExperimentalFeature(@StringRes label: Int) {
-    ConfigurationValue(label, stringResource(R.string.feature_experimental))
+private fun LocalFeature(@StringRes label: Int) {
+    ConfigurationValue(label, stringResource(R.string.transfer_feature_local))
 }
 
 @Composable

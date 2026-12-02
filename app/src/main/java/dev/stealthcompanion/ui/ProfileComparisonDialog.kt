@@ -34,7 +34,7 @@ internal fun ProfileComparisonDialog(value: ProfileComparisonUi, close: () -> Un
                 if (comparison.entries.isEmpty()) BodyNote(R.string.profile_compare_empty)
                 comparison.entries.forEach { field ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(field.label(), style = MaterialTheme.typography.titleSmall)
+                        Text(field.field.label(field.slot), style = MaterialTheme.typography.titleSmall)
                         BodyNote(field.relationship.label())
                         BodyNote(stringResource(R.string.profile_compare_local, field.valueLabel(field.localValue)))
                         BodyNote(stringResource(R.string.profile_compare_device, field.valueLabel(field.controllerValue)))
@@ -51,7 +51,7 @@ internal fun ProfileComparisonDialog(value: ProfileComparisonUi, close: () -> Un
 }
 
 @Composable
-private fun Set<ProfileFieldGroup>.joinToStringForDisplay(): String =
+internal fun Set<ProfileFieldGroup>.joinToStringForDisplay(): String =
     map {
         stringResource(
             when (it) {
@@ -65,7 +65,7 @@ private fun Set<ProfileFieldGroup>.joinToStringForDisplay(): String =
     }.joinToString(", ")
 
 @Composable
-private fun ProfileFieldComparison.label(): String = when (field) {
+internal fun ProfileField.label(slot: Int? = null): String = when (this) {
     ProfileField.ACTIVE_SLOT -> stringResource(R.string.configuration_active_slot)
     ProfileField.SLOT_NAME -> slot?.let { stringResource(R.string.profile_slot_name, it) }
         ?: stringResource(R.string.profile_name)

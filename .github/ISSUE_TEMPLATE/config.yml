@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: FAQ and troubleshooting
+    url: https://github.com/petto10/stealth-link/blob/main/docs/faq.md
+    about: Installation, App Link, Android permissions and diagnostics.
+  - name: Security reporting
+    url: https://github.com/petto10/stealth-link/blob/main/SECURITY.md
+    about: Find the private reporting route for a security issue.

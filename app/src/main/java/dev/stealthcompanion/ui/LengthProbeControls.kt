@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,8 +37,8 @@ internal fun LengthProbeControls(
     canRun: Boolean,
     onAction: (UiAction) -> Unit,
 ) {
-    var bytes by rememberSaveable { mutableStateOf(32) }
-    var delayMs by rememberSaveable { mutableStateOf(0) }
+    var bytes by rememberSaveable { mutableIntStateOf(32) }
+    var delayMs by rememberSaveable { mutableIntStateOf(0) }
     var text by rememberSaveable { mutableStateOf(ProbeText.ASCII) }
     var paged by rememberSaveable { mutableStateOf(false) }
     var showSample by rememberSaveable { mutableStateOf(false) }

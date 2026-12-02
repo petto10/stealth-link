@@ -4,7 +4,9 @@ import dev.stealthcompanion.configuration.ConfigurationStepOutcome
 import dev.stealthcompanion.core.protocol.DisplayTextPolicy
 import dev.stealthcompanion.core.protocol.LengthProbe
 import dev.stealthcompanion.profiles.ProfileComparison
+import dev.stealthcompanion.profiles.ProfileFieldGroup
 import dev.stealthcompanion.profiles.ProfileSettings
+import dev.stealthcompanion.profiles.ProfileTransferBlock
 
 enum class CompanionMode { SIMULATOR, CONTROLLER }
 enum class ControllerRole { CONFIGURATION, SOCIAL, BOTH }
@@ -17,9 +19,10 @@ enum class DisplayCapability {
 enum class ProbeObservation { UNTESTED, OBSERVED, NOT_OBSERVED, INCONCLUSIVE }
 enum class LengthProbeOutcome { QUEUED, GATT_COMPLETE, SIMULATOR_COMPLETE, INCOMPLETE }
 enum class UiFeedback {
-    TEST_QUEUED, TEST_UNAVAILABLE, PROBE_QUEUED, PROBE_MANUAL, PROBE_UNAVAILABLE,
+    TEST_QUEUED, TEST_SENT, TEST_UNAVAILABLE, PROBE_QUEUED, PROBE_MANUAL, PROBE_UNAVAILABLE,
     SETTINGS_REQUESTED, SETTINGS_UNAVAILABLE,
-    PROFILES_IMPORTED, PROFILES_EXPORTED, DIAGNOSTICS_EXPORTED, FILE_ERROR, RELEASE_LINK_UNAVAILABLE, WRITE_UNAVAILABLE, WRITE_NO_CHANGES,
+    PROFILES_IMPORTED, PROFILES_EXPORTED, DIAGNOSTICS_EXPORTED, FILE_ERROR, RELEASE_LINK_UNAVAILABLE,
+    SYSTEM_SETTINGS_UNAVAILABLE, WRITE_UNAVAILABLE, WRITE_NO_CHANGES,
 }
 
 data class RuleUi(
@@ -89,7 +92,12 @@ data class WritePreviewRow(
     val slot: Int? = null,
 )
 
-data class WritePreviewUi(val nonce: Long, val changes: List<WritePreviewRow>)
+data class WritePreviewUi(
+    val nonce: Long?,
+    val changes: List<WritePreviewRow>,
+    val blocked: List<ProfileTransferBlock> = emptyList(),
+    val localOnly: Set<ProfileFieldGroup> = emptySet(),
+)
 
 data class WriteOutcomeRow(val change: WritePreviewRow, val outcome: ConfigurationStepOutcome)
 
@@ -166,11 +174,13 @@ data class StealthUiState(
     val feedback: UiFeedback? = null,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val language: LanguageMode = LanguageMode.SYSTEM,
+    val showWelcome: Boolean = false,
 )
 
 sealed interface UiAction {
     data class SetMode(val value: CompanionMode) : UiAction
     data object OpenNotificationAccess : UiAction
+    data object OpenBluetoothSettings : UiAction
     data object RequestBluetooth : UiAction
     data object RefreshDevices : UiAction
     data class SelectDevice(val id: String) : UiAction
@@ -221,5 +231,7 @@ sealed interface UiAction {
     data class SetTheme(val value: ThemeMode) : UiAction
     data class SetLanguage(val value: LanguageMode) : UiAction
     data object OpenReleasePage : UiAction
+    data object OpenIssuesPage : UiAction
+    data object FinishWelcome : UiAction
     data object ClearFeedback : UiAction
 }

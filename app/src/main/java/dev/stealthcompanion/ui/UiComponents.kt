@@ -1,6 +1,7 @@
 package dev.stealthcompanion.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -34,13 +36,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal enum class Glyph { SIGNAL, DEVICE, NOTIFICATIONS, LAB, PROFILES, CONFIGURATION, SETTINGS, DIAGNOSTICS, MORE }
+internal enum class Glyph {
+    SIGNAL, DEVICE, NOTIFICATIONS, LAB, PROFILES, CONFIGURATION, SETTINGS, DIAGNOSTICS, MORE,
+    BLUETOOTH, BATTERY, CHEVRON, HELP, REFRESH, PLAY, INFO,
+}
 
 @Composable
 internal fun Symbol(glyph: Glyph, color: Color, modifier: Modifier = Modifier) {
@@ -139,21 +143,87 @@ internal fun Symbol(glyph: Glyph, color: Color, modifier: Modifier = Modifier) {
                 Glyph.MORE -> listOf(6f, 12f, 18f).forEach { x ->
                     drawCircle(color, 1.5f, Offset(x, 12f))
                 }
+                Glyph.BLUETOOTH -> drawPath(
+                    Path().apply {
+                        moveTo(6f, 6f)
+                        lineTo(18f, 18f)
+                        lineTo(12f, 22f)
+                        lineTo(12f, 2f)
+                        lineTo(18f, 6f)
+                        lineTo(6f, 18f)
+                    },
+                    color,
+                    style = stroke,
+                )
+                Glyph.BATTERY -> {
+                    drawRoundRect(color, Offset(3f, 7f), Size(16f, 10f), CornerRadius(2f), style = stroke)
+                    drawLine(color, Offset(21f, 10f), Offset(21f, 14f), 1.75f, StrokeCap.Round)
+                    drawRoundRect(color, Offset(5.5f, 9.5f), Size(8f, 5f), CornerRadius(0.7f))
+                }
+                Glyph.CHEVRON -> drawPath(
+                    Path().apply {
+                        moveTo(9f, 5.5f)
+                        lineTo(15.5f, 12f)
+                        lineTo(9f, 18.5f)
+                    },
+                    color,
+                    style = stroke,
+                )
+                Glyph.HELP, Glyph.INFO -> {
+                    drawCircle(color, 9f, Offset(12f, 12f), style = stroke)
+                    if (glyph == Glyph.HELP) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(9f, 9f)
+                                cubicTo(9f, 5f, 16f, 5f, 16f, 9f)
+                                cubicTo(16f, 12f, 12f, 11.5f, 12f, 14f)
+                            },
+                            color,
+                            style = stroke,
+                        )
+                        drawCircle(color, 0.9f, Offset(12f, 17.4f))
+                    } else {
+                        drawCircle(color, 0.9f, Offset(12f, 7.3f))
+                        drawLine(color, Offset(12f, 10.7f), Offset(12f, 17f), 1.75f, StrokeCap.Round)
+                    }
+                }
+                Glyph.REFRESH -> {
+                    drawArc(color, 34f, 290f, false, Offset(4.5f, 4.5f), Size(15f, 15f), style = stroke)
+                    drawPath(
+                        Path().apply {
+                            moveTo(15f, 9.4f)
+                            lineTo(19.8f, 9.4f)
+                            lineTo(19.8f, 4.6f)
+                        },
+                        color,
+                        style = stroke,
+                    )
+                }
+                Glyph.PLAY -> drawPath(
+                    Path().apply {
+                        moveTo(8f, 5f)
+                        lineTo(19f, 12f)
+                        lineTo(8f, 19f)
+                        close()
+                    },
+                    color,
+                    style = stroke,
+                )
             }
         }
     }
 }
 
 @Composable
-internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            Modifier.padding(16.dp),
+            Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
@@ -192,7 +262,8 @@ internal fun SwitchRow(
     @StringRes note: Int? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -200,12 +271,7 @@ internal fun SwitchRow(
             Text(stringResource(title), fontWeight = FontWeight.SemiBold)
             note?.let { BodyNote(it) }
         }
-        val accessibilityLabel = stringResource(title)
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            modifier = Modifier.semantics { contentDescription = accessibilityLabel },
-        )
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

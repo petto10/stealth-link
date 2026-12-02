@@ -101,8 +101,13 @@ class SocialSession(
         return SocialCodec.encodeAppName(identifier, record.payload.applicationName.orEmpty(), mtu, options)
     }
 
-    fun reset() {
+    /** Forget payloads on link loss while retaining UID reservations on this GATT server. */
+    fun clearRecords() {
         records.clear()
+    }
+
+    fun reset() {
+        clearRecords()
         legacyReservedUntil.fill(Long.MIN_VALUE)
         sequence = 0
     }

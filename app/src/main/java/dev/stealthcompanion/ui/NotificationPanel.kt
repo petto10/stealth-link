@@ -47,21 +47,13 @@ internal fun NotificationPanel(state: StealthUiState, onAction: (UiAction) -> Un
         }
     }
     LazyColumn(
-        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             PageHeading(R.string.notifications_title, R.string.notifications_intro)
         }
-        item {
-            Panel {
-                SwitchRow(R.string.privacy_locked, state.privacyWhileLocked, {
-                    onAction(UiAction.SetLockPrivacy(it))
-                }, R.string.privacy_locked_note)
-            }
-        }
-        item { NotificationFormat(state, onAction) }
         if (!state.notificationAccess) {
             item {
                 Panel {
@@ -73,6 +65,14 @@ internal fun NotificationPanel(state: StealthUiState, onAction: (UiAction) -> Un
                 }
             }
         }
+        item {
+            Panel {
+                SwitchRow(R.string.privacy_locked, state.privacyWhileLocked, {
+                    onAction(UiAction.SetLockPrivacy(it))
+                }, R.string.privacy_locked_note)
+            }
+        }
+        item { NotificationFormat(state, onAction) }
         item { SectionTitle(R.string.apps_title) }
         if (state.apps.isEmpty()) {
             item { Panel { BodyNote(R.string.apps_empty) } }

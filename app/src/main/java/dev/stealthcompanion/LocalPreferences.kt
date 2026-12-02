@@ -16,6 +16,10 @@ import org.json.JSONObject
 internal class LocalPreferences(context: Context) {
     private val data = context.getSharedPreferences("companion_preferences", Context.MODE_PRIVATE)
 
+    var welcomeCompleted: Boolean
+        get() = data.getBoolean("welcome_completed", false)
+        set(value) { data.edit { putBoolean("welcome_completed", value) } }
+
     var mode: CompanionMode
         get() = setting("mode", CompanionMode.SIMULATOR)
         set(value) = set("mode", value.name)

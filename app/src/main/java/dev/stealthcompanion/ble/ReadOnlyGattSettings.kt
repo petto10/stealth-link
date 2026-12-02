@@ -4,6 +4,8 @@ import android.os.Handler
 import dev.stealthcompanion.configuration.ControllerDeviceStatus
 import dev.stealthcompanion.configuration.ControlCommand
 import dev.stealthcompanion.configuration.ControlReadback
+import dev.stealthcompanion.configuration.withInvalidatedControlValue
+import dev.stealthcompanion.configuration.withVerifiedControlValue
 import java.util.UUID
 
 /**
@@ -88,23 +90,12 @@ internal class ReadOnlyGattSettings(
     }
 
     fun publishControlValue(value: ControlCommand) {
-        snapshot = when (value) {
-            is ControlCommand.SelectSlot -> snapshot.copy(activeSlot = value.slot)
-            is ControlCommand.SetChargeLed -> snapshot.copy(
-                chargeLedBrightness = value.level,
-                system = snapshot.system?.copy(chargeLedBrightness = value.level),
-            )
-            is ControlCommand.RenameSlot -> snapshot.copy(profiles = snapshot.profiles + (value.slot to value.name))
-        }
+        snapshot = snapshot.withVerifiedControlValue(value)
         publish(snapshot)
     }
 
     fun invalidateControlValue(target: ControlReadback) {
-        snapshot = when (target) {
-            ControlReadback.ActiveSlot -> snapshot.copy(activeSlot = null, complete = false)
-            ControlReadback.ChargeLed -> snapshot.copy(chargeLedBrightness = null, complete = false)
-            is ControlReadback.ProfileName -> snapshot.copy(profiles = snapshot.profiles - target.slot, complete = false)
-        }
+        snapshot = snapshot.withInvalidatedControlValue(target)
         publish(snapshot)
     }
 

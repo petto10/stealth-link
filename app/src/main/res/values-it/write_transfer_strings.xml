@@ -1,0 +1,14 @@
+<resources>
+    <string name="transfer_no_writes">Nessuna modifica pronta da applicare al controller.</string>
+    <string name="transfer_omitted">Escluse da questo trasferimento</string>
+    <string name="transfer_missing_baseline">Leggi prima le impostazioni del controller per verificare il valore attuale.</string>
+    <string name="transfer_value_unsupported">Il formato di questo valore non consente il trasferimento.</string>
+    <string name="transfer_baseline_unrestorable">Il valore attuale non può essere ripristinato esattamente.</string>
+    <string name="transfer_slot_inactive">Puoi rinominare solo lo slot attivo. Seleziona questo slot e leggi prima le sue impostazioni.</string>
+    <string name="transfer_local_only">Il valore resta nel profilo locale. La scrittura sul controller non è disponibile.</string>
+    <string name="transfer_local_groups">Salvati in locale: %1$s.</string>
+    <string name="transfer_config_locally">Configurazione locale</string>
+    <string name="transfer_config_locally_note">Modifica i valori locali in Profili. Rimangono su questo telefono.</string>
+    <string name="transfer_feature_local">Profilo locale</string>
+    <string name="transfer_experimental">Le modifiche al controller sono sperimentali. La persistenza dopo il riavvio è ancora da verificare sul dispositivo.</string>
+</resources>

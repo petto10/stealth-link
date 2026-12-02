@@ -30,7 +30,10 @@ import dev.stealthcompanion.core.social.SocialPolicy
 import dev.stealthcompanion.core.social.SocialQueue
 import dev.stealthcompanion.profiles.ProfileStore
 import dev.stealthcompanion.profiles.ProfileSettings
+import dev.stealthcompanion.profiles.ProfileTransferPlan
 import dev.stealthcompanion.profiles.compareWith
+import dev.stealthcompanion.profiles.hasControllerTransferCandidates
+import dev.stealthcompanion.profiles.planControllerTransfer
 import dev.stealthcompanion.profiles.toControllerProfileSnapshot
 import dev.stealthcompanion.ui.CompanionMode
 import dev.stealthcompanion.ui.ConfigurationUi
@@ -56,6 +59,8 @@ import dev.stealthcompanion.ui.WriteOutcomeUi
 import dev.stealthcompanion.ui.WritePreviewRow
 import dev.stealthcompanion.ui.WritePreviewUi
 import dev.stealthcompanion.ui.WriteStatusUi
+import dev.stealthcompanion.ui.selectedConfigurationPeer
+import dev.stealthcompanion.ui.selectedSocialPeer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -115,6 +120,7 @@ internal class CompanionController(private val context: Context) {
             notificationsOnly = preferences.notificationsOnly,
             settingsOnDemand = preferences.settingsOnDemand,
             observations = preferences.observations(),
+            showWelcome = !preferences.welcomeCompleted,
         ),
     )
     val state = mutableState.asStateFlow()
@@ -205,6 +211,11 @@ internal class CompanionController(private val context: Context) {
         update { it.copy(notificationAccess = granted) }
     }
 
+    fun finishWelcome() {
+        preferences.welcomeCompleted = true
+        update { it.copy(showWelcome = false) }
+    }
+
     fun listenerChanged(connected: Boolean) {
         scope.launch {
             if (!connected) discardPrivateData()
@@ -249,8 +260,7 @@ internal class CompanionController(private val context: Context) {
                 format = if (ui.extendedText) SocialFormat.EXTENDED else SocialFormat.COMPACT,
             )
             if (message == null) {
-                queue.removePending(input.key)
-                if (activePersonalKey == input.key) activeDelivery?.cancel()
+                removePendingNotification(input.key)
             } else {
                 queue.offer(message, SystemClock.elapsedRealtime())
             }
@@ -270,8 +280,17 @@ internal class CompanionController(private val context: Context) {
         if (activePersonalKey == key) activeDelivery?.cancel()
     }
 
-    fun recordUnreadable() {
-        scope.launch { unreadable++ }
+    private fun removePendingNotification(key: String) {
+        queue.removePending(key)
+        if (activePersonalKey == key) activeDelivery?.cancel()
+    }
+
+    fun recordUnreadable(key: String?) {
+        scope.launch {
+            unreadable++
+            key?.let(::removePendingNotification)
+            signal()
+        }
     }
 
     fun setMode(mode: CompanionMode) {
@@ -311,12 +330,8 @@ internal class CompanionController(private val context: Context) {
         when (ui.mode) {
             CompanionMode.SIMULATOR -> update { it.copy(isRunning = true, connection = ConnectionState.READY) }
             CompanionMode.CONTROLLER -> {
-                val approvedConfiguration = ui.selectedDeviceId?.takeIf { id ->
-                    ui.devices.any { it.id == id && it.role != ControllerRole.SOCIAL }
-                }
-                val approvedSocial = ui.selectedSocialDeviceId?.takeIf { id ->
-                    ui.devices.any { it.id == id && it.role != ControllerRole.CONFIGURATION }
-                }
+                val approvedConfiguration = ui.selectedConfigurationPeer
+                val approvedSocial = ui.selectedSocialPeer
                 val primary = approvedConfiguration ?: approvedSocial
                 if (!ui.bluetoothPermission || primary == null) {
                     update { it.copy(connection = ConnectionState.UNAVAILABLE) }
@@ -549,8 +564,7 @@ internal class CompanionController(private val context: Context) {
                                 ProfileUi(
                                     profile.id, profile.name, profile.settings,
                                     hasCapturedSlots = profile.controllerSlots != null,
-                                    transferable = profile.controllerSlots != null ||
-                                        profile.settings.system?.chargingLedBrightnessPercent?.rem(10) == 0,
+                                    transferable = profile.hasControllerTransferCandidates,
                                 )
                             },
                             selectedLocalProfileId = catalog.activeProfileId,
@@ -626,27 +640,8 @@ internal class CompanionController(private val context: Context) {
             val profile = withContext(Dispatchers.IO) { runCatching { profiles.list().first { it.id == id } } }
             if (settingsAddress() != address) return@launch
             profile.onSuccess { local ->
-                val settings = BleRuntime.state.value.settings
-                val active = settings.activeSlot
-                val slots = local.controllerSlots
-                val steps = buildList {
-                    if (active != null) {
-                        val previous = settings.profiles[active]
-                        val next = slots?.names?.get(active)
-                        if (previous != null && next != null && ControlCommand.isValidProfileName(previous) &&
-                            ControlCommand.isValidProfileName(next)
-                        ) add(ConfigurationStep(ControlCommand.RenameSlot(active, previous), ControlCommand.RenameSlot(active, next)))
-                    }
-                    val level = settings.chargeLedBrightness
-                    val percent = local.settings.system?.chargingLedBrightnessPercent
-                    if (level != null && level in 0..ControlCommand.MAX_CHARGE_LED_LEVEL && percent != null && percent % 10 == 0) {
-                        add(ConfigurationStep(ControlCommand.SetChargeLed(level), ControlCommand.SetChargeLed(percent / 10)))
-                    }
-                    if (active != null) slots?.activeSlot?.let { slot ->
-                        add(ConfigurationStep(ControlCommand.SelectSlot(active), ControlCommand.SelectSlot(slot)))
-                    }
-                }
-                showWritePreview(steps)
+                val plan = local.planControllerTransfer(BleRuntime.state.value.settings)
+                showWritePreview(plan.steps, transfer = plan)
             }.onFailure { tell(UiFeedback.FILE_ERROR) }
         }
     }
@@ -683,15 +678,26 @@ internal class CompanionController(private val context: Context) {
             .onFailure { tell(UiFeedback.WRITE_UNAVAILABLE) }
     }
 
-    private fun showWritePreview(steps: List<ConfigurationStep>, restoring: Boolean = false) {
+    private fun showWritePreview(
+        steps: List<ConfigurationStep>,
+        restoring: Boolean = false,
+        transfer: ProfileTransferPlan? = null,
+    ) {
         val address = settingsAddress() ?: return tell(UiFeedback.WRITE_UNAVAILABLE)
         if (state.value.writeOutcome?.status == WriteStatusUi.WRITING || BleRuntime.state.value.settings.reading) {
             return tell(UiFeedback.WRITE_UNAVAILABLE)
         }
         val changed = steps.filter { it.before != it.after }
-        if (changed.isEmpty()) return tell(UiFeedback.WRITE_NO_CHANGES)
-        val staged = configurationConfirmation.stage(address, changed, restoring)
-        update { it.copy(writePreview = WritePreviewUi(staged.nonce, changed.map(::writePreviewRow))) }
+        val blocked = transfer?.blocked.orEmpty()
+        val localOnly = transfer?.localOnlyGroups.orEmpty()
+        if (changed.isEmpty() && blocked.isEmpty() && localOnly.isEmpty()) return tell(UiFeedback.WRITE_NO_CHANGES)
+        val nonce = if (changed.isNotEmpty()) {
+            configurationConfirmation.stage(address, changed, restoring).nonce
+        } else {
+            configurationConfirmation.clear()
+            null
+        }
+        update { it.copy(writePreview = WritePreviewUi(nonce, changed.map(::writePreviewRow), blocked, localOnly)) }
     }
 
     private fun recordWriteResult(staged: ConfigurationConfirmation.Draft, result: ConfigurationWriteResult) {
@@ -961,7 +967,7 @@ internal class CompanionController(private val context: Context) {
         }
         if (result) sent++ else transportDrops++
         if (capability != null) tell(if (result) UiFeedback.PROBE_MANUAL else UiFeedback.PROBE_UNAVAILABLE)
-        else if (!result) tell(UiFeedback.TEST_UNAVAILABLE)
+        else tell(if (result) UiFeedback.TEST_SENT else UiFeedback.TEST_UNAVAILABLE)
     }
 
     private suspend fun deliverLengthRun(run: LengthRun, mode: CompanionMode, extended: Boolean) {

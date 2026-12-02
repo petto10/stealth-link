@@ -193,37 +193,37 @@ private fun DisplayPreview(preview: DisplayPreviewUi?) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(25.dp),
-        color = Color(0xff241735),
+        color = SignalBase,
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Symbol(Glyph.LAB, Color(0xffd6beff))
+                Symbol(Glyph.LAB, SignalCyan)
                 Text(
                     stringResource(R.string.preview_label),
-                    color = Color(0xffd6beff),
+                    color = SignalCyan,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = Color(0xff151021),
+                color = Color(0xff0a1313),
                 shape = RoundedCornerShape(15.dp),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (preview == null) {
                         Text(
                             stringResource(R.string.preview_empty),
-                            color = Color(0xffd0c5dc),
+                            color = SignalMuted,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     } else {
                         Text(
-                            preview.title, color = Color(0xfff8eeff), fontWeight = FontWeight.Bold,
+                            preview.title, color = SignalText, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            preview.body, color = Color(0xffd0c5dc), style = MaterialTheme.typography.bodyMedium,
+                            preview.body, color = SignalText, style = MaterialTheme.typography.bodyMedium,
                             maxLines = if (expanded) Int.MAX_VALUE else 4,
                             overflow = TextOverflow.Ellipsis,
                             onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
@@ -234,13 +234,13 @@ private fun DisplayPreview(preview: DisplayPreviewUi?) {
                                 preview.title.toByteArray(Charsets.UTF_8).size,
                                 preview.body.toByteArray(Charsets.UTF_8).size,
                             ),
-                            color = Color(0xffbdb0cf),
+                            color = SignalMuted,
                             style = MaterialTheme.typography.labelMedium,
                         )
                         if (overflow) {
                             TextButton(
                                 onClick = { expanded = !expanded },
-                                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xffd6beff)),
+                                colors = ButtonDefaults.textButtonColors(contentColor = SignalCyan),
                             ) {
                                 Text(stringResource(if (expanded) R.string.preview_collapse else R.string.preview_expand))
                             }

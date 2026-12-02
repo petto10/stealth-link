@@ -1,13 +1,19 @@
 package dev.stealthcompanion.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,38 +21,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import dev.stealthcompanion.R
 
 private enum class Destination(@StringRes val label: Int, val glyph: Glyph, val primary: Boolean = false) {
@@ -58,44 +73,8 @@ private enum class Destination(@StringRes val label: Int, val glyph: Glyph, val 
     SETTINGS(R.string.nav_settings, Glyph.SETTINGS),
     DIAGNOSTICS(R.string.nav_diagnostics, Glyph.DIAGNOSTICS),
 }
-
-private val DayColors = lightColorScheme(
-    primary = Color(0xff654390),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xffeee2ff),
-    onPrimaryContainer = Color(0xff281541),
-    secondary = Color(0xff3d655b),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xffd3e8dd),
-    onSecondaryContainer = Color(0xff173a31),
-    background = Color(0xfff8f5fb),
-    onBackground = Color(0xff211a2a),
-    surface = Color(0xfffffcff),
-    onSurface = Color(0xff211a2a),
-    surfaceVariant = Color(0xffeee8f3),
-    onSurfaceVariant = Color(0xff625a6c),
-    outline = Color(0xff81778b),
-    outlineVariant = Color(0xffdfd6e7),
-)
-
-private val NightColors = darkColorScheme(
-    primary = Color(0xffd3b8ff),
-    onPrimary = Color(0xff351d57),
-    primaryContainer = Color(0xff4d3372),
-    onPrimaryContainer = Color(0xfff2e5ff),
-    secondary = Color(0xffa8d4c3),
-    onSecondary = Color(0xff19392f),
-    secondaryContainer = Color(0xff2f5146),
-    onSecondaryContainer = Color(0xffc6ebd9),
-    background = Color(0xff16121c),
-    onBackground = Color(0xffeee5fa),
-    surface = Color(0xff201a29),
-    onSurface = Color(0xffeee5fa),
-    surfaceVariant = Color(0xff2e2639),
-    onSurfaceVariant = Color(0xffc9bfd6),
-    outline = Color(0xff9589a3),
-    outlineVariant = Color(0xff473e52),
-)
+private val PrimaryDestinations = Destination.entries.filter { it.primary }
+private val MoreDestinations = Destination.entries.filterNot { it.primary }
 
 @Composable
 fun StealthApp(state: StealthUiState, onAction: (UiAction) -> Unit) {
@@ -107,7 +86,25 @@ fun StealthApp(state: StealthUiState, onAction: (UiAction) -> Unit) {
     var page by rememberSaveable { mutableStateOf(Destination.HOME) }
     var lastPrimary by rememberSaveable { mutableStateOf(Destination.HOME) }
     var showMore by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = !page.primary && !showMore) { page = lastPrimary }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    var replayWelcome by rememberSaveable { mutableStateOf(false) }
+    var recoverGuide by rememberSaveable { mutableStateOf(false) }
+    val pageState = rememberSaveableStateHolder()
+    val showGuide = state.showWelcome || replayWelcome
+    val changePage: (Destination) -> Unit = { destination ->
+        page = destination
+        if (destination.primary) lastPrimary = destination
+        showAbout = false
+        showMore = false
+    }
+    val openGuide: (Boolean) -> Unit = { recover ->
+        recoverGuide = recover
+        replayWelcome = true
+    }
+    BackHandler(enabled = replayWelcome) { replayWelcome = false }
+    BackHandler(enabled = !showGuide && !showMore && (showAbout || !page.primary)) {
+        if (showAbout) showAbout = false else changePage(lastPrimary)
+    }
     val snackbar = remember { SnackbarHostState() }
     val feedbackText = state.feedback?.let { stringResource(it.label()) }
     LaunchedEffect(feedbackText) {
@@ -116,94 +113,207 @@ fun StealthApp(state: StealthUiState, onAction: (UiAction) -> Unit) {
             onAction(UiAction.ClearFeedback)
         }
     }
-    MaterialTheme(colorScheme = if (dark) NightColors else DayColors) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar) },
-            topBar = { BrandBar() },
-            bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    val colors = NavigationBarItemDefaults.colors(
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Destination.entries.filter { it.primary }.forEach { item ->
-                        NavigationBarItem(
-                            selected = item == page,
-                            onClick = {
-                                page = item
-                                lastPrimary = item
+    SystemBarAppearance(dark)
+    StealthTheme(dark) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 760.dp && maxHeight >= 520.dp
+            LaunchedEffect(wide) {
+                if (wide) showMore = false
+            }
+            val closeSubpage: (() -> Unit)? = when {
+                replayWelcome -> { { replayWelcome = false } }
+                showAbout -> { { showAbout = false } }
+                else -> null
+            }
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = { BrandBar(back = closeSubpage) },
+                bottomBar = {
+                    if (!showGuide && !wide) {
+                        BottomDestinations(page, changePage) { showMore = true }
+                    }
+                },
+            ) { padding ->
+                if (showGuide) {
+                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                        WelcomePanel(
+                            state,
+                            onAction,
+                            onOpenHome = {
+                                replayWelcome = false
+                                recoverGuide = false
+                                changePage(Destination.HOME)
                             },
-                            icon = { NavigationSymbol(item.glyph, item == page) },
-                            label = { NavigationLabel(item.label) },
-                            colors = colors,
+                            recover = recoverGuide,
                         )
                     }
-                    NavigationBarItem(
-                        selected = !page.primary,
-                        onClick = { showMore = true },
-                        icon = { NavigationSymbol(Glyph.MORE, !page.primary) },
-                        label = { NavigationLabel(R.string.nav_more) },
-                        colors = colors,
-                    )
-                }
-            },
-        ) { padding ->
-            Box(
-                Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                when (page) {
-                    Destination.HOME -> DevicePanel(state, onAction)
-                    Destination.NOTIFICATIONS -> NotificationPanel(state, onAction)
-                    Destination.PROFILES -> ProfilesPanel(state, onAction)
-                    Destination.CONFIGURATION -> ConfigurationPanel(state, onAction)
-                    Destination.LAB -> LabPanel(state, onAction)
-                    Destination.SETTINGS -> SettingsPanel(state, onAction)
-                    Destination.DIAGNOSTICS -> DiagnosticsPanel(state, onAction)
+                } else {
+                    Row(Modifier.fillMaxSize().padding(padding)) {
+                        if (wide) WideNavigation(page, changePage)
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                            if (showAbout) {
+                                AboutPanel(onAction)
+                            } else {
+                                Crossfade(
+                                    targetState = page,
+                                    animationSpec = tween(150),
+                                    label = "destination",
+                                ) { current ->
+                                    pageState.SaveableStateProvider(current.name) {
+                                        when (current) {
+                                            Destination.HOME -> DevicePanel(
+                                                state,
+                                                onAction,
+                                                onShortcut = { shortcut ->
+                                                    changePage(
+                                                        when (shortcut) {
+                                                            HomeShortcut.NOTIFICATIONS -> Destination.NOTIFICATIONS
+                                                            HomeShortcut.PROFILES -> Destination.PROFILES
+                                                            HomeShortcut.CONFIGURATION -> Destination.CONFIGURATION
+                                                            HomeShortcut.LAB -> Destination.LAB
+                                                        },
+                                                    )
+                                                },
+                                                onOpenGuide = openGuide,
+                                            )
+                                            Destination.NOTIFICATIONS -> NotificationPanel(state, onAction)
+                                            Destination.PROFILES -> ProfilesPanel(state, onAction)
+                                            Destination.CONFIGURATION -> ConfigurationPanel(state, onAction)
+                                            Destination.LAB -> LabPanel(state, onAction)
+                                            Destination.SETTINGS -> SettingsPanel(
+                                                state, onAction,
+                                                onOpenWelcome = { openGuide(false) },
+                                                onOpenAbout = { showAbout = true },
+                                            )
+                                            Destination.DIAGNOSTICS -> DiagnosticsPanel(state, onAction)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
 
-        state.writePreview?.let { preview ->
-            WritePreviewDialog(preview, onAction)
-        }
-        state.profileComparison?.let { comparison ->
-            ProfileComparisonDialog(comparison) { onAction(UiAction.ClearProfileComparison) }
-        }
+            state.writePreview?.let { WritePreviewDialog(it, onAction) }
+            state.profileComparison?.let { comparison ->
+                ProfileComparisonDialog(comparison) { onAction(UiAction.ClearProfileComparison) }
+            }
 
-        if (showMore) {
-            MoreDestinations(
-                page,
-                close = { showMore = false },
-                open = { destination ->
-                    page = destination
-                    showMore = false
-                },
-            )
+            if (showMore && !showGuide && !wide) {
+                MoreSheet(page, close = { showMore = false }, open = changePage)
+            }
         }
     }
 }
 
 @Composable
-private fun BrandBar() {
+private fun SystemBarAppearance(dark: Boolean) {
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window ?: return
+    SideEffect {
+        val insets = WindowCompat.getInsetsController(window, view)
+        insets.isAppearanceLightStatusBars = !dark
+        insets.isAppearanceLightNavigationBars = !dark
+    }
+}
+
+@Composable
+private fun BrandBar(back: (() -> Unit)?) {
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(
             modifier = Modifier.fillMaxWidth()
                 .statusBarsPadding()
                 .heightIn(min = 60.dp)
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = if (back == null) 20.dp else 8.dp, end = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Symbol(Glyph.SIGNAL, MaterialTheme.colorScheme.primary)
+            val colors = MaterialTheme.colorScheme
+            if (back != null) {
+                val label = stringResource(R.string.visual_back)
+                IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = label }) {
+                    Symbol(Glyph.CHEVRON, colors.onSurface, Modifier.rotate(180f))
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.primaryContainer,
+                ) {
+                    Box(Modifier.padding(6.dp)) {
+                        Symbol(Glyph.SIGNAL, colors.onPrimaryContainer)
+                    }
+                }
+            }
             Text(
                 stringResource(R.string.brand),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.6).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                Text(
+                    stringResource(R.string.visual_beta),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSecondaryContainer,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomDestinations(page: Destination, open: (Destination) -> Unit, more: () -> Unit) {
+    val theme = MaterialTheme.colorScheme
+    NavigationBar(containerColor = theme.surfaceContainer, tonalElevation = 0.dp) {
+        val colors = NavigationBarItemDefaults.colors(
+            indicatorColor = theme.primaryContainer,
+            selectedTextColor = theme.onPrimaryContainer,
+            unselectedTextColor = theme.onSurfaceVariant,
+        )
+        PrimaryDestinations.forEach { item ->
+            NavigationBarItem(
+                selected = item == page,
+                onClick = { open(item) },
+                icon = { NavigationSymbol(item.glyph, item == page) },
+                label = { NavigationLabel(item.label) },
+                colors = colors,
+            )
+        }
+        NavigationBarItem(
+            selected = !page.primary,
+            onClick = more,
+            icon = { NavigationSymbol(Glyph.MORE, !page.primary) },
+            label = { NavigationLabel(R.string.nav_more) },
+            colors = colors,
+        )
+    }
+}
+
+@Composable
+private fun WideNavigation(page: Destination, open: (Destination) -> Unit) {
+    val theme = MaterialTheme.colorScheme
+    NavigationRail(
+        containerColor = theme.surfaceContainerLow,
+        modifier = Modifier.fillMaxHeight().widthIn(min = 116.dp),
+        windowInsets = WindowInsets(0, 0, 0, 0),
+    ) {
+        Destination.entries.forEach { item ->
+            NavigationRailItem(
+                selected = item == page,
+                onClick = { open(item) },
+                icon = { NavigationSymbol(item.glyph, item == page) },
+                label = { NavigationLabel(item.label) },
+                alwaysShowLabel = true,
+                colors = NavigationRailItemDefaults.colors(
+                    indicatorColor = theme.primaryContainer,
+                    selectedTextColor = theme.onPrimaryContainer,
+                    unselectedTextColor = theme.onSurfaceVariant,
+                ),
             )
         }
     }
@@ -222,27 +332,35 @@ private fun NavigationLabel(@StringRes label: Int) {
         stringResource(label),
         style = MaterialTheme.typography.labelMedium,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoreDestinations(page: Destination, close: () -> Unit, open: (Destination) -> Unit) {
+private fun MoreSheet(page: Destination, close: () -> Unit, open: (Destination) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceContainerHigh,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Destination.entries.filterNot { it.primary }.forEach { item ->
+            SectionTitle(R.string.nav_more)
+            MoreDestinations.forEach { item ->
                 NavigationDrawerItem(
                     label = { Text(stringResource(item.label)) },
                     selected = item == page,
                     onClick = { open(item) },
                     icon = { NavigationSymbol(item.glyph, item == page) },
+                    colors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = colors.primaryContainer,
+                        selectedTextColor = colors.onPrimaryContainer,
+                    ),
                 )
             }
         }
@@ -256,10 +374,10 @@ internal fun Page(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = Modifier.widthIn(max = 680.dp)
+        modifier = Modifier.widthIn(max = 720.dp)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 28.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PageHeading(title, description)
@@ -269,13 +387,11 @@ internal fun Page(
 
 @Composable
 internal fun PageHeading(@StringRes title: Int, @StringRes description: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             stringResource(title),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-1.1).sp,
         )
         BodyNote(description)
     }
@@ -297,4 +413,6 @@ private fun UiFeedback.label(): Int = when (this) {
     UiFeedback.RELEASE_LINK_UNAVAILABLE -> R.string.feedback_release_link_unavailable
     UiFeedback.WRITE_UNAVAILABLE -> R.string.feedback_write_unavailable
     UiFeedback.WRITE_NO_CHANGES -> R.string.feedback_write_no_changes
+    UiFeedback.SYSTEM_SETTINGS_UNAVAILABLE -> R.string.guide_settings_unavailable
+    UiFeedback.TEST_SENT -> R.string.guide_test_sent
 }

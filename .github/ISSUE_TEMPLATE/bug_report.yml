@@ -1,0 +1,49 @@
+name: Bug report
+description: Report an issue with Stealth Link or the Stealth Ultra connection.
+title: '[Bug] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Italian are welcome. Use synthetic notifications and remove real message text, names, account identifiers and Bluetooth addresses from logs and screenshots. For security reports, use [SECURITY.md](https://github.com/petto10/stealth-link/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Stealth Link version and APK source
+      placeholder: 0.5.0-beta.1, signed GitHub Releases APK
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and phone model
+      placeholder: Android 15, phone model only
+    validations:
+      required: true
+  - type: input
+    id: controller
+    attributes:
+      label: Controller firmware and connection mode
+      description: Include the firmware if known, and whether you used a real controller, Notifications only, or the simulator.
+      placeholder: Firmware version, Notifications only
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include permission and pairing state, and whether the phone was locked or battery saver was active.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed result
+      description: For a display issue, distinguish the app's GATT status, the controller feed and its detail view.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics or screenshots
+      description: Optional. Use the export in Altro / More → Diagnostics. Share only relevant, reviewed excerpts or images with synthetic text.

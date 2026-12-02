@@ -160,9 +160,7 @@ internal class BleController(val context: Application) {
             settingsBackoff.reset()
             closeConfiguration(clearSettings = false)
         }
-        val hasSettingsEndpoint = settingsDevice(selection) != null
-        val canAttachIndependently = notificationsOnly || selection.configuration != selection.social || !hasSettingsEndpoint
-        rebuildSocial(requestAttach = canAttachIndependently)
+        rebuildSocial(requestAttach = canAttachWithoutSettingsLink(selection))
         ensureSettingsConnection(selection)
     }
 
@@ -381,6 +379,7 @@ internal class BleController(val context: Application) {
             options = protocolOptions,
             requireEncryption = !syntheticOnlyUnencrypted,
             recoveryPeer = socialDevice.takeIf { requestAttach },
+            recoveryAllowed = { target === selection && canAttachWithoutSettingsLink(selection) },
             accepted = { device -> isApproved(device, selection.social) },
             diagnose = ::diagnose,
             detail = ::reportDiagnostic,
@@ -414,6 +413,10 @@ internal class BleController(val context: Application) {
 
     private fun settingsDevice(selection: Target): BluetoothDevice? = bondedDevice(selection.configuration)
         ?.takeIf { device -> runCatching { deviceRole(device.name) }.getOrNull() in SETTING_DEVICE_ROLES }
+
+    private fun canAttachWithoutSettingsLink(selection: Target): Boolean =
+        notificationsOnly || selection.configuration != selection.social ||
+            (settingsOnDemand && client == null && !hasSettingsWork()) || settingsDevice(selection) == null
 
     private fun connectSettings(device: BluetoothDevice) {
         if (notificationsOnly || client != null || !validateSession()) return
@@ -1092,9 +1095,10 @@ internal class BleController(val context: Application) {
     private fun observeWake(selection: Target, matchesSocial: Boolean, matchesSettings: Boolean) {
         if (!validateSession()) return
         diagnose(BleDiagnosticEvent.PEER_WAKE_OBSERVED, null)
+        val now = SystemClock.elapsedRealtime()
         if (matchesSocial) {
             socialAclFallback.cancel()
-            if (social == null) {
+            if (social == null && (!socialRetryTask.isPending || socialBackoff.allowEarlyWake(now))) {
                 socialRetryTask.cancel()
                 mutableState.value = mutableState.value.copy(socialRetryDelayMs = null)
                 rebuildSocial()
@@ -1102,7 +1106,9 @@ internal class BleController(val context: Application) {
         }
         if (matchesSettings && !notificationsOnly) {
             settingsAclFallback.cancel()
-            if (client == null) {
+            if (client == null && (!settingsOnDemand || hasSettingsWork()) &&
+                (!settingsRetryTask.isPending || settingsBackoff.allowEarlyWake(now))
+            ) {
                 settingsRetryTask.cancel()
                 mutableState.value = mutableState.value.copy(settingsRetryDelayMs = null)
                 ensureSettingsConnection(selection)

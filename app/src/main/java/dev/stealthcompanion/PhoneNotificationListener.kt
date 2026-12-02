@@ -25,22 +25,36 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         if (sbn.packageName == packageName) return
-        val ranking = Ranking()
-        val ranked = rankingMap.getRanking(sbn.key, ranking)
         try {
+            val ranking = Ranking()
+            val ranked = rankingMap.getRanking(sbn.key, ranking)
             companion.accept(extract(sbn, ranking.takeIf { ranked }))
         } catch (_: RuntimeException) {
             // Bundles from third-party processes can be incomplete or unreadable.
-            companion.recordUnreadable()
+            companion.recordUnreadable(sbn.key)
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        companion.remove(sbn.key)
+        if (sbn.packageName != packageName) companion.remove(sbn.key)
     }
 
     private fun extract(sbn: StatusBarNotification, rank: Ranking?): IncomingNotification {
         val notification = sbn.notification
+        val envelope = IncomingNotification(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            appName = appLabel(sbn.packageName),
+            channelId = if (Build.VERSION.SDK_INT >= 26) notification.channelId else null,
+            groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+            ongoing = sbn.isOngoing,
+            silent = rank != null && rank.importance in NotificationManager.IMPORTANCE_MIN..NotificationManager.IMPORTANCE_LOW,
+            timestamp = sbn.postTime,
+        )
+        if (notification.visibility == Notification.VISIBILITY_SECRET || notification.category == Notification.CATEGORY_SYSTEM) {
+            return envelope.copy(sensitive = true)
+        }
+
         val extras = notification.extras
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
         val ordered = style?.messages.orEmpty().sortedBy { it.timestamp }.takeLast(12)
@@ -62,31 +76,17 @@ class PhoneNotificationListener : NotificationListenerService() {
             ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rank?.isConversation == true) {
                 rank.conversationShortcutInfo?.shortLabel.bounded()
             } else null
-        val channel = if (Build.VERSION.SDK_INT >= 26) notification.channelId else null
-        val messageParts = sequenceOf(title, body) + messages.asSequence().map { it.text }
-        val sensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
-            notification.category == Notification.CATEGORY_SYSTEM ||
-            messageParts.filterNotNull().any(SensitiveNotification::containsCode)
-
-        return IncomingNotification(
-            key = sbn.key,
-            packageName = sbn.packageName,
-            appName = appLabel(sbn.packageName),
+        val candidate = envelope.copy(
             title = title,
             text = body,
             sender = senderName ?: title,
             conversation = conversation,
-            channelId = channel,
             messages = messages,
-            groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
-            ongoing = sbn.isOngoing,
-            silent = rank != null && rank.importance in NotificationManager.IMPORTANCE_MIN..NotificationManager.IMPORTANCE_LOW,
-            sensitive = sensitive,
-            timestamp = sbn.postTime,
             conversationId = if (Build.VERSION.SDK_INT >= 26) notification.shortcutId else null,
             contactId = latest?.key,
             senderIsExplicit = senderName != null,
         )
+        return if (SensitiveNotification.containsCode(candidate)) envelope.copy(sensitive = true) else candidate
     }
 
     @Suppress("DEPRECATION")

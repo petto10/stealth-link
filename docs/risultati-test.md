@@ -1,4 +1,4 @@
-# Risultati dei test · Stealth Link 0.4.0-alpha
+# Risultati dei test · Stealth Link 0.5.0-beta.1
 
 Verifica locale con JDK 17, Gradle Wrapper 8.11.1, AGP 8.10.1, Kotlin 2.1.21, Android SDK API 36 e Build Tools 35.0.0.
 
@@ -7,27 +7,33 @@ Verifica locale con JDK 17, Gradle Wrapper 8.11.1, AGP 8.10.1, Kotlin 2.1.21, An
   :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
-## Test automatici
+## Verifica automatica
 
-Sono passati 85 test di `core` e 64 test dell’app. I 64 test dell’app sono stati eseguiti anche sulla variante release. Build debug e release riuscite. Android Lint ha registrato zero errori, con un avviso sulla versione del plugin Android Gradle nella variante debug.
+Sono passati 87 test del modulo `core` e 78 test del modulo Android, per un totale di 165 test distinti. I 78 test Android sono passati sia sulla variante debug sia sulla variante release. Le due build sono riuscite. Android Lint ha registrato zero errori su entrambe le varianti e un avviso sulla disponibilità di una versione più recente di Gradle nella variante debug.
 
 | Area | Verifiche |
 |---|---|
-| Codec e simulatore | Compatibilità a 12 byte con MTU 23, budget da 23 a 517, UTF‑8, grafemi e risposte con più attributi. Vettori estesi da 254 e 255 byte in 14 frammenti, letture ripetute con limiti diversi, scadenza a 120 secondi per i campioni e riserva UID dopo espulsione. |
-| Laboratorio | Tutte le 168 combinazioni di lunghezza, tipo di testo e ritardo. I campioni ASCII e multilinea coincidono tranne la sostituzione di spazi con ritorni a capo. Marcatori finali, cronologia limitata e diagnostica per prova priva del testo. |
-| Formato Social | Limite iniziale di 110 byte, confini di parola, grafemi, titoli numerati con mittente, righe compatte e rappresentazione del troncamento. La policy è verificata anche su 200 casi Unicode generati. La prova integrata verifica ordine delle pagine e soppressione dei duplicati per un aggiornamento di gruppo. |
-| Consegna a pagine | UID distinti e ordine con un ricevitore simulato che mostra per prima la voce più recente. Alla prima consegna incerta si ferma la sequenza e non si ripete una parte già inviata. |
-| Trasporto BLE | MTU indipendenti, ritardo per risposta normale e sintetica, reset delle risposte parziali, timer invalidati senza effetti tardivi, attese progressive separate e conteggi mantenuti tra le riconnessioni. |
-| Configurazione | Vettori esatti e checksum di selezione slot, rinomina e LED di carica. Limiti numerici e UTF‑8, corrispondenza del bersaglio per la rilettura e anteprima legata al controller e alla conferma singola. |
-| Transazioni GATT | Letture iniziali confrontate, attesa del callback e rilettura corrispondente. Copertura per notifiche arrivate prima del callback, conflitto dello slot attivo, rilettura discordante, disconnessione parziale e timeout. |
-| Impostazioni e profili | Decoder proprietari di sola lettura e decoder standard per batteria e revisioni. Backup dei campi leggibili, confronto con valori assenti, duplicazione, modifica e compatibilità dei backup precedenti. |
+| Guida iniziale | Percorsi per simulatore e controller, selezione di associazioni ancora valide per ciascun ruolo GATT e disponibilità del test solo a trasporto pronto. |
+| Notifiche | Notifiche sintetiche simulate, limite iniziale di 110 byte, confini di parola e di grafema, pagine numerate, righe compatte, gruppi e deduplicazione. I regressori controllano che le etichette OTP su più righe e i mittenti esclusi dal filtro non passino al trasporto. Il filtro dei codici è euristico. |
+| Codec e Laboratorio | MTU da 23 a 517, compatibilità a 12 byte con MTU 23, payload estesi a 254 e 255 byte, richieste ripetute con limiti diversi e tutte le 168 combinazioni di lunghezza, tipo di testo e ritardo del Laboratorio. Dopo una caduta della sottoscrizione, i contenuti vengono dimenticati mentre gli UID già utilizzati restano riservati. |
+| Trasporto BLE | Attese progressive indipendenti, limite alle ripartenze anticipate dopo ripetuti avvisi di riattivazione, timer invalidati, conteggio dei tempi dei callback e diagnostica della consegna. L’esito GATT descrive il trasporto. |
+| Impostazioni e profili | Readback dei valori, invalidazione dei dati dipendenti dallo slot, esclusione dei campi senza base ripristinabile e trasferimento dei soli campi consentiti dopo conferma. Copertura dei backup locali, dei vettori di protocollo e delle transazioni con timeout o disconnessione. |
+| Risorse | Coerenza di 459 chiavi di traduzione fra italiano e inglese. Risorse per l’icona adattiva da Android 8, icona a tema da Android 13 e cinque densità. Contrasto minimo 4,5:1 nelle 11 coppie di colori campionate. |
 
-I risultati verificano le parti applicative e il flusso con trasporto e ricevitore simulati. Effetto delle scritture, ripristino, persistenza dopo riavvio, rilascio del canale su richiesta, consumi e funzionamento durante il gioco su PC richiedono telefono e controller.
+La revisione ha controllato i limiti delle code e dei record Social, la convalida dei callback per sessione e destinatario, la gestione dei permessi Android e il contenuto della diagnostica. Il controllo dei segreti sulla cronologia Git e sulle modifiche della release non ha trovato credenziali.
+
+## Prova dell’app su Android
+
+Sull’emulatore Android 9 (API 28, x86) l’aggiornamento in-place dalla build debug `0.4.0-alpha` alla build debug `0.5.0-beta.1` con la stessa firma ha conservato tema, lingua e archivio dei profili. L’archivio è stato confrontato byte per byte. La guida iniziale ha aperto il simulatore, che ha decodificato la notifica di prova. Il completamento della guida è stato salvato. Sono state verificate le opzioni di formato delle notifiche, la vista Profili e il passaggio dal tema scuro a quello chiaro.
+
+Le schermate del README sono state catturate dall’app in esecuzione sull’emulatore, in italiano e con dati di prova. [Schermate](../README.md#schermate)
 
 ## Distribuzione
 
-L’APK di distribuzione ha package `dev.stealthcompanion`, `versionName` `0.4.0-alpha`, `versionCode` 5, API minima 24 e target API 36. Gli aggiornamenti si consultano tramite un collegamento manuale nel browser e il manifest esclude il permesso Internet. Il workflow verifica firma, impronta del certificato e allineamento prima della pubblicazione. L’APK firmato e il file dei digest SHA‑256 sono allegati alla pre-release. [Pre-release pubblica](https://github.com/petto10/stealth-link/releases/tag/v0.4.0-alpha) · [Processo di firma](firma-release.md)
+Package `dev.stealthcompanion`, `versionName` `0.5.0-beta.1`, `versionCode` 6, API minima 24 e target API 36. Il manifest esclude il permesso Internet. Il workflow verifica firma, impronta del certificato e allineamento prima della pubblicazione. [Pre-release](https://github.com/petto10/stealth-link/releases/tag/v0.5.0-beta.1) · [Firma Android](firma-release.md)
 
-## Prove fisiche
+## Prove sullo Stealth Ultra
 
-Nel riscontro sulla `0.2.1-alpha`, l’utente ha letto per intero 32 byte e ha osservato testo multilinea e scorrimento verticale. Le foto mostrano circa 120 caratteri ASCII e il log registra 6 consegne GATT completate in 43 frammenti con zero interruzioni. La paginazione delle notifiche reali e la stabilità durante l’uso normale richiedono ancora conferma. Per la `0.4.0-alpha`, la guida aggiunge le prove delle tre scritture sperimentali, della rilettura, del recupero parziale e del canale impostazioni su richiesta. [Guida per telefono e controller](prove-telefono.md) · [Matrice Control Center 2](matrice-control-center-2.md)
+Nelle prove fisiche sulla `0.2.1-alpha`, 32 byte erano leggibili per intero e il display consentiva più righe e lo scorrimento verticale. Le foto mostravano circa 120 caratteri ASCII e la diagnostica riportava 6 consegne GATT e 43 frammenti senza interruzioni. Il limite preciso del display e la sua dipendenza dal firmware restano da determinare.
+
+Per questa beta restano da provare sul controller la ricezione delle pagine nell’ordine atteso, il recupero del collegamento dopo lo spegnimento, il comportamento con telefono bloccato o durante il gioco e gli effetti delle tre scritture sperimentali. Gli altri controlli di configurazione restano in sola lettura dove il dato è disponibile o nei profili locali. [Guida per telefono e controller](prove-telefono.md) · [Matrice delle funzioni](matrice-control-center-2.md)

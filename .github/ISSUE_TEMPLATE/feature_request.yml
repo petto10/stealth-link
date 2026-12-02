@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an improvement for Stealth Link.
+title: '[Feature] '
+body:
+  - type: markdown
+    attributes:
+      value: English and Italian are welcome. Please keep real notification content and personal identifiers out of this public issue.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation and the outcome you want on your phone or controller.
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested behavior
+      description: Tell us what Stealth Link should show or do to help.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Device and firmware context
+      description: Optional. Tell us where you have observed this behavior, such as on the controller, in Stealth Link or in Control Center 2.

@@ -87,14 +87,15 @@ fun LocalProfile.compareWith(snapshot: ControllerProfileSnapshot): ProfileCompar
             compare(ProfileField.SLOT_NAME, controllerSlots?.names?.get(slot), snapshot.controllerSlots?.names?.get(slot), slot)
         }
     }
-    val unreadableGroups = buildSet {
-        if (settings.mapping != null && settings.mapping != MappingSettings()) add(ProfileFieldGroup.MAPPING)
-        if (settings.sticks != null && settings.sticks != StickSettings()) add(ProfileFieldGroup.STICKS)
-        if (settings.audio != null && settings.audio != AudioSettings()) add(ProfileFieldGroup.AUDIO)
-        if (settings.vibration != null && settings.vibration != VibrationSettings()) add(ProfileFieldGroup.VIBRATION)
-        if (settings.rgb != null && settings.rgb != RgbSettings()) add(ProfileFieldGroup.RGB)
-    }
-    return ProfileComparison(entries, unreadableGroups)
+    return ProfileComparison(entries, settings.localConfigurationGroups())
+}
+
+internal fun ProfileSettings.localConfigurationGroups(): Set<ProfileFieldGroup> = buildSet {
+    if (mapping != null && mapping != MappingSettings()) add(ProfileFieldGroup.MAPPING)
+    if (sticks != null && sticks != StickSettings()) add(ProfileFieldGroup.STICKS)
+    if (audio != null && audio != AudioSettings()) add(ProfileFieldGroup.AUDIO)
+    if (vibration != null && vibration != VibrationSettings()) add(ProfileFieldGroup.VIBRATION)
+    if (rgb != null && rgb != RgbSettings()) add(ProfileFieldGroup.RGB)
 }
 
 private fun MutableList<ProfileFieldComparison>.compare(field: ProfileField, local: Any?, current: Any?, slot: Int? = null) {

@@ -26,7 +26,7 @@ data class ReadOnlySystem(
     val ledBrightness: Int,
     val screenTimeoutMinutes: Int,
     val sleepTimeoutMinutes: Int,
-    val chargeLedBrightness: Int,
+    val chargeLedBrightness: Int?,
     val ledBrightnessRaw: Int = ledBrightness * 10,
 )
 

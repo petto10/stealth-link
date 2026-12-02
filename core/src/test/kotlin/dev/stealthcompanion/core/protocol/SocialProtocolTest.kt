@@ -128,6 +128,22 @@ class SocialProtocolTest {
     }
 
     @Test
+    fun clearingRecordsDiscardsPayloadsAndRetainsUidReservationsAcrossLinkLoss() {
+        val session = SocialSession(maxRecords = 1, ttlMillis = 100)
+        val first = event(session, "old", payload)
+        val oldRequest = request(first.uid, SocialAttribute.MESSAGE, 255)
+        assertTrue(session.respond(oldRequest, 23, 0).isNotEmpty())
+        session.clearRecords()
+        val next = event(session, "fresh", payload.copy(text = "New"), 1)
+        assertFalse(first.uid == next.uid)
+        assertTrue(session.respond(oldRequest, 23, 1).isEmpty())
+        repeat(254) { event(session, "fill-$it", payload, 1) }
+        session.clearRecords()
+        assertNull(session.publish("wait", payload, 99))
+        assertEquals(first.uid, event(session, "after-reservation", payload, 100).uid)
+    }
+
+    @Test
     fun repeatedContentIsSuppressedAndDefaultUpdatesAreNewEvents() {
         val session = SocialSession()
         val first = event(session, "same", payload)

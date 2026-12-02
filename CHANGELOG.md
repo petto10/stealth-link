@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0-beta.1
+
+- Nuova icona adattiva e variante monocromatica per le icone a tema. Interfaccia verde e azzurra su fondi chiari o antracite, Home con stato Social, batteria quando disponibile, slot attivo e azioni rapide.
+- Guida al primo avvio, percorso di recupero con l’associazione esistente e prova sintetica dalla Home. Informativa sulla privacy nell’app e link a GitHub Releases e Issues.
+- I tentativi Bluetooth restano distanziati anche con eventi di risveglio ripetuti. Il server correla la scadenza con l’istante del callback e scarta i record Social quando la sottoscrizione si interrompe, mantenendo la riserva temporanea sugli UID della sessione.
+- L’inoltro controlla i campi del mittente e della conversazione nel filtro euristico dei codici sensibili. Gli aggiornamenti illeggibili cancellano il vecchio contenuto in coda e i nomi filtrati non riappaiono come titolo di riserva.
+- Il confronto dei profili richiede valori attuali per le modifiche sperimentali e segnala i campi non trasferibili. Nuove letture dopo cambio slot o esiti incerti evitano di mostrare valori vecchi come correnti.
+- README in italiano e inglese, FAQ, informativa sulla privacy, moduli GitHub Issues e documenti per contributi e sicurezza.
+
+[Note della prima beta](https://github.com/petto10/stealth-link/releases/tag/v0.5.0-beta.1) · [Confronto con Control Center 2](https://github.com/petto10/stealth-link/blob/v0.5.0-beta.1/docs/matrice-control-center-2.md) · [Prove per telefono e controller](https://github.com/petto10/stealth-link/blob/v0.5.0-beta.1/docs/prove-telefono.md)
+
 ## 0.4.0-alpha
 
 - Sezioni di configurazione per pulsanti, analogici e grilletti, RGB, audio, vibrazione, display e alimentazione. Stato esplicito di supporto per i valori letti e le operazioni sperimentali.

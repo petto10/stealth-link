@@ -1,6 +1,8 @@
 package dev.stealthcompanion.ble
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BleReconnectBackoffTest {
@@ -22,5 +24,27 @@ class BleReconnectBackoffTest {
         settings.reset()
         assertEquals(1_000L, settings.nextDelayMillis(0, null, 0))
         assertEquals(2_000L, social.nextDelayMillis(0, null, 0))
+    }
+
+    @Test fun `repeated wake signals neither bypass every retry nor reset the failure count`() {
+        val backoff = BleReconnectBackoff()
+        assertEquals(1_000L, backoff.nextDelayMillis(0, null, 0))
+        assertTrue(backoff.allowEarlyWake(100))
+        assertEquals(2_000L, backoff.nextDelayMillis(200, null, 0))
+        assertFalse(backoff.allowEarlyWake(200))
+        assertFalse(backoff.allowEarlyWake(5_099))
+        assertTrue(backoff.allowEarlyWake(5_100))
+        assertEquals(4_000L, backoff.nextDelayMillis(5_200, null, 0))
+    }
+
+    @Test fun `wake allowance is independent by lane and clears on explicit reset`() {
+        val settings = BleReconnectBackoff()
+        val social = BleReconnectBackoff()
+        assertTrue(settings.allowEarlyWake(10))
+        assertTrue(social.allowEarlyWake(10))
+        assertFalse(settings.allowEarlyWake(20))
+        settings.reset()
+        assertTrue(settings.allowEarlyWake(20))
+        assertFalse(social.allowEarlyWake(20))
     }
 }

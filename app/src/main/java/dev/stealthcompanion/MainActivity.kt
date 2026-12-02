@@ -87,7 +87,8 @@ class MainActivity : AppCompatActivity() {
     private fun onAction(action: UiAction) {
         when (action) {
             is UiAction.SetMode -> companion.setMode(action.value)
-            UiAction.OpenNotificationAccess -> notificationAccess.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            UiAction.OpenNotificationAccess -> openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            UiAction.OpenBluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
             UiAction.RequestBluetooth -> {
                 if (Build.VERSION.SDK_INT >= 31) bluetoothAccess.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 else refreshAccess()
@@ -126,7 +127,9 @@ class MainActivity : AppCompatActivity() {
             is UiAction.SetObservation -> companion.setObservation(action.capability, action.value)
             UiAction.ExportDiagnostics -> exportDiagnostics.launch(createFile("text/plain", "stealth-diagnostics.txt"))
             UiAction.ReadSettings -> companion.readSettings()
-            UiAction.OpenReleasePage -> openReleasePage()
+            UiAction.OpenReleasePage -> openProjectPage("releases")
+            UiAction.OpenIssuesPage -> openProjectPage("issues")
+            UiAction.FinishWelcome -> companion.finishWelcome()
             is UiAction.AddProfile -> companion.addProfile(action.name)
             is UiAction.RemoveProfile -> companion.removeProfile(action.id)
             is UiAction.RenameProfile -> companion.renameProfile(action.id, action.name)
@@ -163,10 +166,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openReleasePage() {
-        val releases = "https://github.com/petto10/stealth-link/releases".toUri()
+    private fun openSystemSettings(action: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, releases).addCategory(Intent.CATEGORY_BROWSABLE))
+            notificationAccess.launch(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            companion.tell(UiFeedback.SYSTEM_SETTINGS_UNAVAILABLE)
+        }
+    }
+
+    private fun openProjectPage(section: String) {
+        val url = "https://github.com/petto10/stealth-link/$section".toUri()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
             companion.tell(UiFeedback.RELEASE_LINK_UNAVAILABLE)
         }

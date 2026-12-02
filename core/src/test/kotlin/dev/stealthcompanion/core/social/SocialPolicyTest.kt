@@ -218,6 +218,26 @@ class SocialPolicyTest {
     }
 
     @Test
+    fun filteredGroupDoesNotExposeTheBlockedContactAsTheFallbackTitle() {
+        val group = source.copy(
+            title = "Blocked",
+            sender = "Blocked",
+            senderIsExplicit = true,
+            messages = listOf(
+                ConversationMessage(null, "Consentito", 1),
+                ConversationMessage("Blocked", "Da escludere", 2),
+            ),
+        )
+        val rule = allowed.copy(blockedContacts = setOf("Blocked"))
+        for (format in SocialFormat.entries) {
+            val rendered = SocialPolicy.render(group, rule, format = format)
+            assertEquals("Esempio", rendered?.title)
+            assertEquals("Consentito", rendered?.body)
+            assertNull(rendered?.sender)
+        }
+    }
+
+    @Test
     fun bodyOnlyCanHideTheApplicationNameWithLocalizedTitleFallback() {
         val notification = source.copy(title = null, text = "Ciao")
         val rendered = SocialPolicy.render(notification, allowed.copy(includeAppName = false), privateText = "Avviso")

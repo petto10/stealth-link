@@ -31,6 +31,7 @@ internal class GattSocialServer(
     private val options: ProtocolOptions,
     private val requireEncryption: Boolean,
     private val recoveryPeer: BluetoothDevice? = null,
+    private val recoveryAllowed: () -> Boolean,
     private val accepted: (BluetoothDevice) -> Boolean,
     private val diagnose: (BleDiagnosticEvent, Int?) -> Unit,
     private val detail: (BleDiagnostic) -> Unit,
@@ -338,9 +339,9 @@ internal class GattSocialServer(
         }
     }
 
-    private fun expirePendingDelivery() {
+    private fun expirePendingDelivery(observedAtMillis: Long = SystemClock.elapsedRealtime()) {
         val send = pending ?: return
-        if (SystemClock.elapsedRealtime() < send.deadlineMs) return
+        if (observedAtMillis < send.deadlineMs) return
         diagnose(BleDiagnosticEvent.NOTIFICATION_TIMED_OUT, null)
         val cause = if (send.requestReceived) BleDiagnosticCause.ATTRIBUTE_RESPONSE_TIMEOUT
             else BleDiagnosticCause.NO_ATTRIBUTE_REQUEST
@@ -375,11 +376,14 @@ internal class GattSocialServer(
 
     private fun clearPublications(cause: BleDiagnosticCause) {
         currentMessageLimitBytes = null
-        session.reset()
+        // Late requests after a CCC toggle must not resolve against a newly published record.
+        session.clearRecords()
         recordExpiry.cancel()
         pacedSend.cancel()
         records.clear()
         packets.clear()
+        clearLegacyValue(source)
+        clearLegacyValue(data)
         val removal = removeOutcome
         removeOutcome = null
         removal?.complete(false)
@@ -450,6 +454,7 @@ internal class GattSocialServer(
 
     private fun failPackets(cause: BleDiagnosticCause, status: Int? = null, callbackAtMillis: Long? = null) {
         val failedFrame = packets.inFlight?.let { packet ->
+            clearLegacyValue(packet.characteristic)
             packet.response?.diagnostic(
                 BleDiagnosticEvent.NOTIFICATION_FAILED, status, cause, frameIndex = packet.frameIndex,
                 dispatchToCallbackMillis = callbackAtMillis?.let { (it - packet.dispatchedAtMillis).coerceAtLeast(0) },
@@ -662,6 +667,7 @@ internal class GattSocialServer(
             return
         }
         packets.complete(callbackAtMillis)
+        clearLegacyValue(packet.characteristic)
         val response = packet.response
         if (response != null) {
             response.completedBytes += packet.bytes.size
@@ -677,7 +683,7 @@ internal class GattSocialServer(
         } else {
             diagnose(BleDiagnosticEvent.NOTIFICATION_SENT, null)
         }
-        expirePendingDelivery()
+        expirePendingDelivery(callbackAtMillis)
         if (closed) return
         packet.onSent()
         sendNext()
@@ -849,7 +855,7 @@ internal class GattSocialServer(
     private fun tryRecoveryAttach() {
         val remote = recoveryPeer ?: return
         val registration = server ?: return
-        if (closed || !registered || !accepted(remote) || peerConnected || attachAttempted) return
+        if (closed || !registered || !accepted(remote) || !recoveryAllowed() || peerConnected || attachAttempted) return
         attachAttempted = true
         diagnose(BleDiagnosticEvent.SOCIAL_ATTACH_REQUESTED, null)
         if (!runCatching { registration.connect(remote, false) }.getOrDefault(false)) {
@@ -858,6 +864,10 @@ internal class GattSocialServer(
         }
         attachTimeout.replace(ATTACH_TIMEOUT_MS) {
             if (closed || server !== registration || peerConnected) return@replace
+            if (!accepted(remote) || !recoveryAllowed()) {
+                detail(BleDiagnostic(0, BleDiagnosticEvent.SOCIAL_ATTACH_FAILED, cause = BleDiagnosticCause.MODE_CHANGED))
+                return@replace
+            }
             runCatching {
                 // Do not cancel a link which Android already considers established.
                 if (bluetooth.getConnectionState(remote, BluetoothProfile.GATT_SERVER) != BluetoothProfile.STATE_CONNECTED) {
@@ -866,6 +876,11 @@ internal class GattSocialServer(
             }
             detail(BleDiagnostic(0, BleDiagnosticEvent.SOCIAL_ATTACH_FAILED, cause = BleDiagnosticCause.CALLBACK_TIMEOUT))
         }
+    }
+
+    private fun clearLegacyValue(characteristic: BluetoothGattCharacteristic) {
+        // On older Android versions the compatibility API temporarily holds the byte array in this object.
+        if (Build.VERSION.SDK_INT < 33) characteristic.value = EMPTY_VALUE
     }
 
     private fun delayedAction() = BleDelayedAction(
@@ -886,6 +901,7 @@ internal class GattSocialServer(
     ): Boolean = runCatching { server?.sendResponse(device, requestId, status, offset, value) == true }.getOrDefault(false)
 
     private companion object {
+        val EMPTY_VALUE = ByteArray(0)
         val EXTENDED_PROPERTIES_UUID: UUID = UUID.fromString("00002900-0000-1000-8000-00805f9b34fb")
         const val MAX_RECORDS = 32
         const val MAX_PACKETS = 128
